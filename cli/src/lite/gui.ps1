@@ -30,6 +30,10 @@ $search.Dock='Top'
 $tabs.TabPages[1].Controls.Add($search)
 $conf=@{mcpServers=@{BrowserLite=@{command=$exe;args=@('--mcp')}}}|ConvertTo-Json -Depth 6
 $codex="[mcp_servers.BrowserLite]\r\ncommand = '$exe'\r\nargs = ['--mcp']".Replace('\r\n',[Environment]::NewLine)
+$script:previous=@{}
+$script:previousAt=[DateTime]::UtcNow
+$script:lastDisk=[DateTime]::MinValue
+$script:size=0
 function Update-BrowserLite {
  $s=& $exe --status | ConvertFrom-Json
  $active=@($s.environments | Where-Object owner)
@@ -38,13 +42,23 @@ function Update-BrowserLite {
   if($line.IndexOf($search.Text,[StringComparison]::OrdinalIgnoreCase) -ge 0){$line}
  }
  $dir=Join-Path (Split-Path $exe) data
- $size=(Get-ChildItem -LiteralPath $dir -File -Recurse -ErrorAction SilentlyContinue|Measure-Object Length -Sum).Sum
+ $now=[DateTime]::UtcNow
+ if (($now-$script:lastDisk).TotalSeconds -ge 60){
+  $script:size=(Get-ChildItem -LiteralPath $dir -File -Recurse -ErrorAction SilentlyContinue|Measure-Object Length -Sum).Sum
+  $script:lastDisk=$now
+ }
  $ps=Get-Process BrowserLite,chrome -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe -or ($_.Path -and $_.Path.StartsWith("$dir\"))}
- $usage=$ps|Select-Object Id,ProcessName,CPU,@{n='MiB';e={[Math]::Round($_.WorkingSet64/1mb,1)}}|Format-Table|Out-String
+ $elapsed=[Math]::Max(0.1,($now-$script:previousAt).TotalSeconds)
+ $script:previousAt=$now
+ $usage=$ps|Select-Object Id,ProcessName,@{n='CPU %';e={
+    $before=$script:previous[$_.Id]
+    $script:previous[$_.Id]=$_.CPU
+    if ($null -eq $before){'—'}else{[Math]::Round(100*($_.CPU-$before)/$elapsed/[Environment]::ProcessorCount,1)}
+ }},@{n='MiB';e={[Math]::Round($_.WorkingSet64/1mb,1)}}|Format-Table|Out-String
  $texts=@(
- ("BrowserLite   /   已占用环境 {0}    数据目录 {1:N1} MiB`r`n进程 CPU 累计秒数与工作集`r`n{2}" -f $active.Count,($size/1mb),$usage)
+ ("BrowserLite   /   已占用环境 {0}    数据目录 {1:N1} MiB`r`n进程 CPU 使用率与工作集`r`n{2}" -f $active.Count,($script:size/1mb),$usage)
  ("输入名称或编号搜索，选中文字后按 Ctrl+C 复制。"+[Environment]::NewLine+($entries -join [Environment]::NewLine))
- ("Codex"+[Environment]::NewLine+$codex+[Environment]::NewLine+"Claude Code"+[Environment]::NewLine+$conf+[Environment]::NewLine+($s.stats|Format-Table|Out-String))
+ ("已连接的 MCP 客户端数 "+@($s.clients).Count+[Environment]::NewLine+($s.clients|Format-Table|Out-String)+"Codex"+[Environment]::NewLine+$codex+[Environment]::NewLine+"Claude Code"+[Environment]::NewLine+$conf+[Environment]::NewLine+($s.stats|Format-Table|Out-String))
  ($s.log|ConvertTo-Json -Depth 15)
  )
  for($i=0;$i -lt 4;$i++){if($views[$i].Text -ne $texts[$i]){$views[$i].Text=$texts[$i]}}
@@ -72,7 +86,11 @@ $form.Add_Shown({
   $script:boot.Stop()
   if ($script:prepare.ExitCode -ne 0){
     $views[0].Text="首次启动失败。请检查目录写入权限和可用空间。"+[Environment]::NewLine+$script:prepare.StandardOutput.ReadToEnd()
-  }else{Update-BrowserLite;$timer.Start()}
+  }else{
+    Update-BrowserLite
+    $form.Text='BrowserLite  ·  就绪'
+    $timer.Start()
+  }
   $script:prepare.Dispose()
  })
  $script:boot.Start()

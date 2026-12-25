@@ -24,6 +24,8 @@ fn db(dir: &Path) -> Result<Connection> {
  CREATE TABLE IF NOT EXISTS log(seq INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,id INTEGER,tool TEXT,args TEXT,result TEXT);
  CREATE TABLE IF NOT EXISTS bodies(seq INTEGER PRIMARY KEY,env INTEGER,at TEXT DEFAULT CURRENT_TIMESTAMP,tab TEXT,request TEXT,kind TEXT,url TEXT,meta TEXT,file TEXT NOT NULL,bytes INTEGER DEFAULT 0,sha256 TEXT,complete INTEGER DEFAULT 0,error TEXT DEFAULT 'capture pending or interrupted');
  CREATE INDEX IF NOT EXISTS body_env ON bodies(env,seq);
+ CREATE TABLE IF NOT EXISTS clients(pid INTEGER PRIMARY KEY,connected TEXT DEFAULT CURRENT_TIMESTAMP);
+ CREATE TABLE IF NOT EXISTS debugging(env INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO settings VALUES ('maxSessions',1),('idleMs',300000),('pageSize',50),('previewBytes',65536),('warningBytes',268435456);")?;
     c.execute_batch(events::SCHEMA)?;
@@ -31,8 +33,8 @@ fn db(dir: &Path) -> Result<Connection> {
 }
 
 pub fn schema() -> Value {
-    json!({"name":"browserlite","description":"Manage persistent environments. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
- "action":{"enum":["list","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
+    json!({"name":"browserlite","description":"Manage persistent environments. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
+ "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
  "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,language,timezone,width,height,scale,proxy"},
  "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
 }

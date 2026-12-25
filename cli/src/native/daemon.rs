@@ -541,10 +541,19 @@ async fn run_socket_server(
     let mut drain_interval = tokio::time::interval(Duration::from_millis(100));
     drain_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
+    let owner=std::env::var("BROWSERLITE_OWNER").ok().and_then(|s|s.parse::<u32>().ok());
+    let mut check_owner=tokio::time::interval(Duration::from_secs(2));
     loop {
         let idle_timeout = idle_activity.timeout();
         let idle_timeout_ms = idle_timeout.map(|t| t.ms);
         tokio::select! {
+            _=check_owner.tick(), if owner.is_some()=>{
+                if owner.is_some_and(|pid|!crate::connection::is_pid_alive(pid)){
+                    let mut s=state.lock().await;
+                    let _=close_all_browser_backends(&mut s).await;
+                    break;
+                }
+            }
             accept_result = listener.accept() => {
                 match accept_result {
                     Ok((stream, _)) => {
@@ -590,8 +599,8 @@ async fn run_socket_server(
                 // The default timeout is a leak backstop, not a lifecycle
                 // policy: never pull a headed, WebDriver, or attached browser
                 // out from under a human. Re-arm and keep waiting instead.
-                if idle_timeout.is_some_and(|t| t.is_default)
-                    && s.blocks_default_idle_shutdown()
+                if (idle_timeout.is_some_and(|t| t.is_default)
+                    && s.blocks_default_idle_shutdown())||crate::lite::holds_session(session)
                 {
                     idle_sleep_pin =
                         Some(Box::pin(tokio::time::sleep(Duration::from_millis(timeout_ms))));
@@ -630,6 +639,7 @@ async fn run_socket_server(
         }
     }
 
+    crate::lite::daemon_exit(session);
     if closed_by_command {
         close.finish(listener, session).await;
     }

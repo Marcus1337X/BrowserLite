@@ -178,6 +178,37 @@ def browser():
     app("record_start")
     web("open",url=base+"/redirect")
 
+    def gui():
+        import ctypes
+        from ctypes import wintypes
+        user=ctypes.WinDLL("user32",use_last_error=True)
+        enum=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+        handles=[]
+        @enum
+        def inspect(hwnd,_):
+            title=ctypes.create_unicode_buffer(256)
+            user.GetWindowTextW(hwnd,title,256)
+            pid=wintypes.DWORD()
+            user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+            if "BrowserLite" in title.value and "就绪" in title.value and pid.value in [x.pid for x in psutil.Process(window.pid).children(recursive=True)]:
+                handles.append(hwnd)
+            return True
+        window=subprocess.Popen([exe],creationflags=subprocess.CREATE_NEW_CONSOLE)
+        try:
+            def visible():
+                user.EnumWindows(inspect,0)
+                return handles
+            eventually(visible,35)
+            user.PostMessageW(wintypes.HWND(handles[0]),0x10,0,0)
+            assert window.wait(timeout=15)==0
+            assert js("document.title")=="BrowserLite"
+        finally:
+            if window.poll() is None:
+                for child in psutil.Process(window.pid).children(recursive=True):
+                    child.terminate()
+                window.terminate()
+    check("GUI closes independently from MCP",gui)
+
     def forms():
         web("wait_for_selector",selector="#dynamic")
         web("fill",selector="#dynamic",text="你好 BrowserLite")

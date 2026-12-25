@@ -50,6 +50,7 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         flags.push(format!("--window-size={w},{h}"));
     }
     let mut opts = vec![
+        ("BROWSERLITE_OWNER".into(),std::process::id().to_string()),
         ("AGENT_BROWSER_SESSION".into(), id.to_string()),
         (
             "AGENT_BROWSER_EXECUTABLE_PATH".into(),
@@ -124,7 +125,12 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         if a.get("extraArgs").is_some() {
             return Err("configure launch options in the environment".into());
         }
-        launch(&tx, n, &cfg)?;
+        let active:Option<String>=tx.query_row("SELECT active FROM env WHERE id=?",[n],|r|r.get(0))?;
+        let current=active.map(|s|serde_json::from_str(&s)).transpose()?.unwrap_or(cfg);
+        if name!="agent_browser_close" && tx.query_row("SELECT count(*) >= (SELECT value FROM settings WHERE key='maxSessions') FROM env WHERE owner IS NOT NULL AND id!=?",[n],|r|r.get::<_,bool>(0))?{
+            return Err("busy: browser instance limit reached".into());
+        }
+        launch(&tx, n, &current)?;
         if tx.execute("UPDATE env SET owner=?1,active=coalesce(active,cfg) WHERE id=?2 AND (owner IS NULL OR owner=?1)",params![std::process::id(),n])?==0{return Err("busy: owned by another client".into())}
         tx.commit()?;
         let mut p = params.clone();
@@ -139,9 +145,16 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         } else {
             call(&p).unwrap_or_else(|e| response(json!(e), true))
         };
+        if name=="browserlite_debug" && value["isError"]!=true{
+            match a["method"].as_str(){
+                Some("Debugger.enable")=>{c.execute("INSERT OR IGNORE INTO debugging VALUES(?)",[n])?;}
+                Some("Debugger.disable")=>{c.execute("DELETE FROM debugging WHERE env=?",[n])?;}
+                _=>{}
+            }
+        }
         events::tool(c, n, name, a, &value)?;
         OPTIONS.with(|v| v.borrow_mut().clear());
-        if name == "agent_browser_close" && value["isError"] != true {
+        if (name == "agent_browser_close" && value["isError"] != true) || (value["isError"]==true && !crate::connection::daemon_ready(&n.to_string())) {
             release(c, n)?;
         }
         value
@@ -166,6 +179,13 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         let _ = READY.set(());
     }
     let mut c = db(&root())?;
+    if p["name"]=="browserlite" && p["arguments"]["action"]=="restart"{
+        let a=&p["arguments"];
+        let Some((id,_))=select(&c,a)? else{return Ok(response(list(&c)?,true))};
+        let close=invoke(&mut c,&json!({"name":"agent_browser_close","arguments":{"session":id.to_string()}}),call)?;
+        if close["isError"]==true{return Ok(close)}
+        return invoke(&mut c,&json!({"name":"agent_browser_open","arguments":{"session":id.to_string(),"url":a["url"].as_str().unwrap_or("about:blank")}}),call)
+    }
     if p["name"] == "browserlite" && p["arguments"]["action"] == "replay" {
         let mut out = vec![];
         let args = &p["arguments"];
@@ -210,8 +230,27 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
 pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, String>) -> Value {
     execute(p, &call).unwrap_or_else(|e| response(json!({"error":e.to_string()}), true))
 }
+pub fn mark_connected()->Result<()>{
+    let c=db(&root())?;
+    c.execute("INSERT OR REPLACE INTO clients(pid) VALUES(?)",[std::process::id()])?;
+    Ok(())
+}
+pub fn holds_session(session:&str)->bool{
+    if env::var_os("BROWSERLITE_ENV").is_none(){return false}
+    let Ok(c)=db(&root()) else{return false};
+    c.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE env=?1 UNION ALL SELECT 1 FROM debugging WHERE env=?1 UNION ALL SELECT 1 FROM recording WHERE env=?1 AND enabled=1 UNION ALL SELECT 1 FROM env WHERE id=?1 AND json_extract(active,'$.capture')=1 AND NOT EXISTS(SELECT 1 FROM recording WHERE env=?1))",[session],|r|r.get(0)).unwrap_or(false)
+}
+pub fn daemon_exit(session:&str){
+    if let Ok(owner)=env::var("BROWSERLITE_OWNER"){
+        if let Ok(c)=db(&root()){
+            let _=c.execute("UPDATE env SET owner=NULL,active=NULL WHERE id=? AND owner=?",params![session,owner]);
+            let _=c.execute("DELETE FROM debugging WHERE env=?",[session]);
+        }
+    }
+}
 pub fn shutdown() {
     if let Ok(c) = db(&root()) {
+        let _=c.execute("DELETE FROM clients WHERE pid=?",[std::process::id()]);
         let sql = format!(
             "SELECT json(id) FROM env WHERE owner={}",
             std::process::id()
@@ -229,6 +268,9 @@ pub fn shutdown() {
 pub fn status() -> Result<Value> {
     let c = db(&root())?;
     let mut v = list(&c)?;
+    let mut clients=rows(&c,"SELECT json_object('pid',pid,'connected',connected) FROM clients")?;
+    clients.retain(|v|crate::connection::is_pid_alive(v["pid"].as_u64().unwrap_or_default() as u32));
+    v["clients"]=json!(clients);
     v["log"]=json!(rows(&c,"SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'result',json(result)) FROM log ORDER BY seq DESC LIMIT 50")?);
     v["stats"] = json!(rows(
         &c,

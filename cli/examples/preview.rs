@@ -5,10 +5,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = Monitor::new()?;
     ui.set_ready(true);
     ui.set_message("".into());
-    ui.set_kernel("159.0.8154.58".into());
+
     ui.set_total(4);
     ui.set_running(1);
-    ui.set_limit(1);
+
     ui.set_connected(1);
     ui.set_updated("16:28:03".into());
     ui.set_cpu("2.8%".into());
@@ -18,38 +18,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "[mcp_servers.BrowserLite]\ncommand = 'C:\\Tools\\BrowserLite.exe'\nargs = ['--mcp']"
             .into(),
     );
-    let profiles = ["默认环境", "页面兼容性测试", "资料检索", "开发调试"]
-        .iter()
-        .enumerate()
-        .map(|(i, label)| Profile {
-            key: (120785 + i).to_string().into(),
-            label: (*label).into(),
-            subtitle: format!(
-                "ID  {}   ·   {}",
-                120785 + i,
-                ["个人", "测试", "工作", "测试"][i]
-            )
-            .into(),
-            address: "203.0.113.20".into(),
-            region: "新加坡".into(),
-            network: "自动匹配成功".into(),
-            network_state: "已匹配".into(),
-            checked: "12-25 16:28".into(),
-            primary: i == 0,
-            running: i == 0,
-            proxy: if i == 1 { "127.0.0.1:8080" } else { "直连" }.into(),
-            mode: ["随机指纹", "自定义", "默认", "随机指纹"][i].into(),
-            cores: "8".into(),
-            kernel: "159.0.8154.58".into(),
-            platform: "Windows 11".into(),
-            viewport_label: "窗口与缩放".into(),
-            language_label: "语言与时区".into(),
-            viewport: "1440 × 900  /  100%".into(),
-            language: "en-SG  /  Asia/Singapore".into(),
-            recent: ["12-25 16:28", "12-25 09:52", "12-23 18:06", "尚未使用"][i].into(),
-            ..Default::default()
-        })
-        .collect::<Vec<_>>();
+    let profiles = ["默认环境", "页面测试", "资料检索", "开发调试"]
+        .iter().enumerate().map(|(i,label)| {
+            let key=(120785+i).to_string();
+            let mut left=vec![];
+            let mut right=vec![];
+            let mut details=String::new();
+            let mut add=|kind:i32,heading:&str, fields:&[(&str,&str)]|{
+                let mut rows=vec![];
+                details.push_str(&format!("{heading}\n"));
+                for &(caption,content) in fields {
+                    details.push_str(&format!("{caption}    {content}\n"));
+                    rows.push(Fact{caption:caption.into(),content:content.into()});
+                }
+                let side=if kind%2==0 {&mut left} else {&mut right};
+                side.push(Group{kind,heading:heading.into(),rows:ModelRc::new(VecModel::from(rows))});
+            };
+            add(0,"基础信息",&[("环境编号",&key),("指纹种子","1037915489"),("内核版本","159.0.8154.58")]);
+            add(1,"系统",&[("操作系统","Windows"),("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),("平台","Win32")]);
+            add(2,"硬件",&[("CPU 核心数","8"),("设备内存","8 GiB")]);
+            add(3,"显示",&[("屏幕分辨率","1920 × 1080"),("可用区域","1920 × 1040"),("DPR","1")]);
+            add(4,"GPU",&[("WebGL Vendor","Google Inc. (Intel)"),("Renderer","Intel UHD Graphics 630")]);
+            add(5,"音频",&[("采样率","48000 Hz"),("通道数量","2")]);
+            add(6,"区域",&[("时区","Asia/Singapore"),("语言","en-SG")]);
+            if i==0 { add(7,"运行环境",&[("Headless","是"),("启动时间","2026-12-25 16:28:03")]); }
+            Profile{key:key.into(),label:(*label).into(),primary:i==0,running:i==0,pending:false,left_groups:ModelRc::new(VecModel::from(left)),right_groups:ModelRc::new(VecModel::from(right)),details:details.into()}
+        }).collect::<Vec<_>>();
     let first = profiles[0].clone();
     ui.set_profiles(ModelRc::new(VecModel::from(profiles)));
     let entries = |rows: Vec<(&str, &str, &str, &str)>| {
@@ -65,10 +59,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .collect::<Vec<_>>(),
         ))
     };
-    ui.set_processes(entries(vec![
-        ("BrowserLite.exe", "PID  4120", "0.1% CPU", "26 MiB"),
-        ("chrome.exe", "PID  7120", "2.7% CPU", "360 MiB"),
-    ]));
     ui.set_stats(entries(vec![(
         "agent_browser_open",
         "",
@@ -140,62 +130,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else if i == 6 {
                 ui.set_dialog_title("".into());
             } else if i == 5 {
-                ui.set_facts(ModelRc::new(VecModel::from(
-                    [
-                        ("指纹概览", ""),
-                        ("指纹模式", "随机指纹"),
-                        ("指纹种子", "1037915489"),
-                        ("内核版本", "159.0.8154.58"),
-                        ("页面实测", ""),
-                        ("采集时间", "12-25 16:28"),
-                        ("系统平台", "Windows"),
-                        ("浏览器", "Chromium 150"),
-                        ("逻辑处理器", "8"),
-                        ("窗口", "1440 × 900"),
-                        ("缩放", "100%"),
-                        ("首选语言", "en-SG"),
-                        ("UA", "Chrome 150 · Windows"),
-                        ("平台 / 系统版本", "Win32  /  15"),
-                        ("架构 / 位数", "x86  /  64"),
-                        ("设备", "桌面设备"),
-                        ("内存 (GiB) / 触控点", "8  /  0"),
-                        ("WoW64", "否"),
-                        ("显卡厂商", "Intel"),
-                        ("渲染器", "Intel UHD Graphics"),
-                        ("WebGL", "WebGL 2.0"),
-                        ("屏幕 / 方向", "1920 × 1080  /  横屏"),
-                        ("可用区域 / 视口", "1920 × 1040  /  1440 × 812"),
-                        ("色深 / 像素深度", "24  /  24"),
-                        ("配色偏好", "浅色"),
-                        ("语言列表 / 时区", "en-SG  /  Asia/Singapore"),
-                        ("WebRTC / Cookie", "可用  /  允许"),
-                        ("PDF", "是"),
-                        ("网络与地区", ""),
-                        ("代理", "直连"),
-                        ("出口 IP", "203.0.113.20"),
-                        ("地区", "新加坡"),
-                        ("检测结果", "自动匹配成功"),
-                        ("环境信息", ""),
-                        ("分组", "个人"),
-                        ("标签", "工作"),
-                        ("备注", "默认环境"),
-                    ]
-                    .into_iter()
-                    .map(|(k, v)| Fact {
-                        caption: k.into(),
-                        content: v.into(),
-                        section: v.is_empty(),
-                    })
-                    .collect::<Vec<_>>(),
-                )));
+                ui.set_dialog_body(first.details.clone());
                 ui.set_dialog_title("默认环境   /   120785".into());
             } else if i == 4 {
                 ui.set_page(0);
+                ui.set_selection(0);
+                ui.set_show_logs(false);
                 ui.set_total(1);
                 ui.set_profiles(ModelRc::new(VecModel::from(vec![first.clone()])));
                 ui.window().set_size(slint::LogicalSize::new(760., 462.));
             } else {
-                ui.set_page(i);
+                ui.set_page(if i==2 {1} else {0});
+                ui.set_show_logs(i==3);
+                if i==1 {ui.set_selection(1);}
             }
         },
     );

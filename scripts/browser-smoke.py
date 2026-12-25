@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sqlite3
 import sys
 import threading
 
@@ -68,4 +69,17 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     finally:
         cli("close")
     print("CLI navigation, snapshot, HAR and close passed")
+    db = exe.parent / "data" / "browser.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("DELETE FROM migrations WHERE name='chromix-159'")
+        ident, original = conn.execute("SELECT id,cfg FROM env WHERE selected=1").fetchone()
+        conf = json.loads(original)
+        conf["kernel"]="150.0.7871.186"
+        conn.execute("UPDATE env SET cfg=? WHERE id=?",(json.dumps(conf),ident))
+        conn.execute("INSERT OR REPLACE INTO exit_info VALUES(?,?)",(ident,'{"observed":{"cores":99}}'))
+    subprocess.run([exe,"--prepare"],timeout=60,check=True)
+    with sqlite3.connect(db) as conn:
+        assert json.loads(conn.execute("SELECT cfg FROM env WHERE id=?",(ident,)).fetchone()[0])==json.loads(original)
+        assert not conn.execute("SELECT 1 FROM exit_info WHERE env=?",(ident,)).fetchone()
+    print("Legacy environment migrated, seed and ID retained")
     server.shutdown()

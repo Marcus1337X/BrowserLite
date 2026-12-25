@@ -158,6 +158,10 @@ fn install_kernel(
     fs::rename(tmp.path(), dest)?;
     Ok(())
 }
+fn clear_observations(c: &Connection, id: i64) -> Result<()> {
+    c.execute("UPDATE exit_info SET report=json_remove(report,'$.observed','$.observedAt') WHERE env=?", [id])?;
+    Ok(())
+}
 fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
     match op {
@@ -256,6 +260,11 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             if id == 0 || op == "copy" {
                 id = register(c, &cfg)?
             } else {
+                if op == "regenerate" || a["config"].as_object().is_some_and(|patch| {
+                    patch.keys().any(|key| !matches!(key.as_str(), "name" | "notes" | "tags" | "group" | "capture"))
+                }) {
+                    clear_observations(c, id)?;
+                }
                 c.execute(
                     "UPDATE env SET cfg=?1 WHERE id=?2",
                     params![cfg.to_string(), id],

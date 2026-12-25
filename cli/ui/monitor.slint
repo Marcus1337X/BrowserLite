@@ -5,7 +5,7 @@ export struct Profile {
     address: string, region: string, network: string, network-state: string, checked: string,
     key: string, label: string, subtitle: string, group-name: string, running: bool,
     pending: bool, primary: bool, mode: string, proxy: string, recent: string,
-    kernel: string, cores: string, platform: string, language: string, viewport: string, details: string,
+    kernel: string, cores: string, platform: string, language: string, viewport: string, viewport-label: string, language-label: string, details: string,
 }
 export struct Entry { label: string, info: string, value: string, note: string, bad: bool, detail: string }
 global Help {
@@ -221,7 +221,7 @@ component ProfileLine inherits Rectangle {
         VerticalLayout {
             width: 107px; alignment: center; spacing: 3px;
             if root.header: Sub { text: "出口 IP / 地区"; }
-            if !root.header: Label { text: root.item.address; font-size: 13px; }
+            if !root.header && root.item.address != "": Label { text: root.item.address; font-size: 13px; }
             if !root.header: Sub { text: root.item.region == "" ? root.item.proxy : root.item.region; }
         }
         Rectangle {
@@ -410,9 +410,9 @@ export component Monitor inherits Window {
                                     Label { text: "指纹与设备"; font-weight: 600; horizontal-stretch: 1; }
                                     Sub { text: root.current.pending ? "待重启" : "ID " + root.current.key; }
                                 }
-                                Pair { caption: "逻辑处理器"; value: root.current.cores; }
-                                Pair { caption: "系统平台"; value: root.current.platform; }
-                                Pair { caption: "窗口与缩放"; value: root.current.viewport; }
+                                if root.current.cores != "": Pair { caption: "逻辑处理器"; value: root.current.cores; }
+                                if root.current.platform != "": Pair { caption: "系统平台"; value: root.current.platform; }
+                                if root.current.viewport != "": Pair { caption: root.current.viewport-label; value: root.current.viewport; }
                                 Pair { caption: "内核版本"; value: root.current.kernel; }
                             }
                         }
@@ -426,9 +426,9 @@ export component Monitor inherits Window {
                                     Label { text: "网络与地区"; font-weight: 600; horizontal-stretch: 1; }
                                     Sub { text: root.current.checked; }
                                 }
-                                Pair { caption: "出口 IP"; value: root.current.address; }
+                                if root.current.address != "": Pair { caption: "出口 IP"; value: root.current.address; }
                                 Pair { caption: "代理"; value: root.current.proxy; }
-                                Pair { caption: "语言与时区"; value: root.current.language; tip: root.current.language + " · 启动时按出口 IP 自动匹配。"; }
+                                if root.current.language != "": Pair { caption: root.current.language-label; value: root.current.language; tip: root.current.language + " · 启动时按出口 IP 自动匹配。"; }
                                 Pair { caption: "检测"; value: root.current.network-state; tip: root.current.network; }
                             }
                         }

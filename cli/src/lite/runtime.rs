@@ -168,15 +168,13 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
             }
         }
         if name == "agent_browser_open" && value["isError"] != true {
-            if let Ok(observed) = debug::invoke(
-                n,
-                &json!({"method":"Runtime.evaluate","params":{"expression":include_str!("standard.js"),"returnByValue":true,"awaitPromise":true}}),
-            ) {
-                let fields = &observed["result"]["value"];
-                if fields.is_object() {
-                    c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=?",
-                        params![fields.to_string(),n])?;
-                }
+            let result = debug::invoke(n, &json!({"method":"BrowserLite.summary"}));
+            let fields = result.as_ref().ok().and_then(|v| v["result"]["value"].as_object());
+            if let Some(fields) = fields.filter(|v| !v.is_empty()) {
+                c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=?",
+                    params![json!(fields).to_string(),n])?;
+            } else {
+                clear_observations(c, n)?;
             }
         }
         events::tool(c, n, name, a, &value)?;

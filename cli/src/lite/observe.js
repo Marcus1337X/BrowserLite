@@ -3,8 +3,15 @@
   const ctx = canvas.getContext('2d')
   ctx.font = '18px Arial'
   ctx.fillText('BrowserLite 你好', 4, 20)
-  const gl = document.createElement('canvas').getContext('webgl')
-  const info = gl?.getExtension('WEBGL_debug_renderer_info')
+  let gpu
+  if (allowWebGL) {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl')
+      const info = gl?.getExtension('WEBGL_debug_renderer_info')
+      if (info) gpu = gl.getParameter(info.UNMASKED_RENDERER_WEBGL) || undefined
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    } catch {}
+  }
   const span = document.createElement('span')
   span.style.cssText = 'position:fixed;visibility:hidden;left:1.25px'
   span.textContent = 'BrowserLite'
@@ -21,5 +28,5 @@
     viewport:[innerWidth,innerHeight,devicePixelRatio],canvas:canvas.toDataURL(),
     fonts:['Arial','Consolas','Microsoft YaHei','Segoe UI'].filter(f=>document.fonts.check('16px "' + f + '"')),
     audio:Array.from(wave.getChannelData(0).slice(0,16)),clientRects:rect,
-    gpu:info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL),webRTC:typeof RTCPeerConnection}
+    gpu,webRTC:typeof RTCPeerConnection === 'function' ? 'function' : undefined}
 })()

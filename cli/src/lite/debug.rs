@@ -71,8 +71,21 @@ const METHODS: &[&str] = &[
     "Page.getResourceContent",
     "Page.setLifecycleEventsEnabled",
     "BrowserLite.fingerprint",
+    "BrowserLite.summary",
     "BrowserLite.schedule",
 ];
+fn webgl_enabled(info: &Value) -> bool {
+    matches!(info["gpu"]["featureStatus"]["webgl"].as_str(),
+        Some("enabled" | "enabled_on" | "enabled_readback"))
+}
+
+#[test]
+fn only_probe_confirmed_webgl() {
+    assert!(!webgl_enabled(&Value::Null));
+    for (state, expected) in [("unavailable_off",false),("disabled_off",false),("unknown",false),("enabled",true)] {
+        assert_eq!(webgl_enabled(&json!({"gpu":{"featureStatus":{"webgl":state}}})), expected);
+    }
+}
 pub fn schema() -> Value {
     json!({"name":"browserlite_debug","description":"Use DevTools on an already open environment. params follows CDP. Events including scripts, pauses, errors, security and issues appear in browserlite timeline. Enable DOM before CSS. BrowserLite.schedule takes params.script to run without blocking while paused. Heap snapshots are streamed to disk.","inputSchema":{"type":"object","required":["method"],"properties":{"session":{"type":"string"},"method":{"enum":METHODS},"params":{"type":"object"}}}})
 }
@@ -100,9 +113,22 @@ pub async fn run(client: &CdpClient, sid: &str, a: &Value) -> std::result::Resul
             json!({"expression":format!("setTimeout(()=>{{ {js} }},50)"),"returnByValue":true});
         name = "Runtime.evaluate";
     }
-    if method == "BrowserLite.fingerprint" {
+    if matches!(method, "BrowserLite.fingerprint" | "BrowserLite.summary") {
+        let script = if method == "BrowserLite.summary" {
+            include_str!("standard.js")
+        } else {
+            include_str!("observe.js")
+        };
+        // Ask the browser process first. On display-only Windows adapters
+        // an attempted WebGL context can fail below the JavaScript layer.
+        let status = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client.send_command("SystemInfo.getInfo", None, None),
+        ).await;
+        let enabled = matches!(status, Ok(Ok(ref info)) if webgl_enabled(info));
         name = "Runtime.evaluate";
-        params = json!({"expression":include_str!("observe.js"),"awaitPromise":true,"returnByValue":true});
+        let expression = format!("((allowWebGL) => {script})({enabled})");
+        params = json!({"expression":expression,"awaitPromise":true,"returnByValue":true});
     }
     if method != "HeapProfiler.takeHeapSnapshot" {
         return client.send_command(name, Some(params), Some(sid)).await;

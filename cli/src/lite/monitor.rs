@@ -26,6 +26,9 @@ fn clock(v: &Value) -> SharedString {
         .unwrap_or_else(|| "尚未使用".into())
         .into()
 }
+fn pair(left: &str, right: &str) -> String {
+    [left, right].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  /  ")
+}
 fn profile(e: &Value) -> Profile {
     let c = &e["config"];
     let net = &e["network"];
@@ -40,35 +43,27 @@ fn profile(e: &Value) -> Profile {
             subtitle.push_str(&format!("  #{tag}"));
         }
     }
-    let observed = &net["observed"];
-    let cores = field(c, "cores", &field(observed, "cores", "跟随内核"));
+    let observed = if e["pendingRestart"] == 1 { &Value::Null } else { &net["observed"] };
+    let brief = |key: &str| match &observed[key] {
+        Value::String(v) if matches!(v.trim(), "未设置" | "不可用" | "未提供" | "待采集") => String::new(),
+        Value::String(_) | Value::Number(_) | Value::Bool(_) => field(observed,key,""),
+        _ => String::new(),
+    };
+    let cores = brief("cores");
     let mode = match c["mode"].as_str() {
         Some("random") => "随机指纹",
         Some("custom") => "自定义",
         _ => "默认指纹",
     };
     let kernel = field(c, "kernel", "—");
-    let platform = format!(
-        "{} {}",
-        field(c, "platform", &field(observed, "system", "跟随内核")),
-        field(c, "platformVersion", "")
-    );
-    let viewport = match (c["width"].as_u64(), c["height"].as_u64()) {
-        (Some(w), Some(h)) => format!("{w} × {h}"),
-        _ => field(observed, "window", "跟随内核"),
-    };
-    let viewport = match c["scale"].as_f64().or_else(|| observed["scale"].as_f64()) {
-        Some(scale) => format!("{viewport}  /  {:.0}%", scale * 100.),
-        None => viewport,
-    };
+    let platform = brief("system");
+    let window = brief("window");
+    let scale = observed["scale"].as_f64().map(|s| format!("{:.0}%",s*100.)).unwrap_or_default();
+    let viewport = pair(&window, &scale);
     let proxy = field(c, "proxy", "直连");
-    let ip = field(net, "ip", "尚未检测");
+    let ip = field(net, "ip", "");
     let location = field(net, "region", "");
-    let language = format!(
-        "{}  /  {}",
-        field(net, "language", "自动"),
-        field(net, "timezone", "自动")
-    );
+    let language = pair(&brief("language"),&brief("timezone"));
     let mut facts = Vec::new();
     let mut details = String::new();
     let mut add = |caption: &str, content: &str| {
@@ -86,29 +81,24 @@ fn profile(e: &Value) -> Profile {
     };
     add("指纹概览", "");
     add("指纹模式", mode);
-    add("指纹种子", &field(c, "seed", "内核默认"));
+    if c["seed"].is_number() {
+        add("指纹种子", &field(c, "seed", ""));
+    }
     add("内核版本", &kernel);
-    add("系统平台", platform.trim());
-    let brand = field(c, "brand", &field(observed, "brand", "Chromium"));
-    let version = field(c, "brandVersion", &field(observed, "brandVersion", &kernel));
-    let version = version.split('.').next().unwrap_or_default();
-    add("浏览器", &format!("{brand} {version}"));
-    add("逻辑处理器", &cores);
-    add("窗口与缩放", &viewport);
-    add("语言与时区", &language);
-    add("页面实测", "");
-    add("采集时间", &field(net, "observedAt", "打开页面后采集"));
-    let brief = |key| {
-        field(
-            observed,
-            key,
-            if observed.is_null() {
-                "待采集"
-            } else {
-                "未提供"
-            },
-        )
-    };
+    let mut measured = Vec::new();
+    let brand = format!("{} {}", brief("brand"), brief("brandVersion"));
+    for (label, value) in [
+        ("系统平台", &platform),
+        ("浏览器", &brand),
+        ("逻辑处理器", &cores),
+        ("窗口", &window),
+        ("缩放", &scale),
+        ("首选语言", &brief("language")),
+    ] {
+        if !value.trim().is_empty() {
+            measured.push((label.to_string(), value.trim().to_string()));
+        }
+    }
     for (label, first, second) in [
         ("UA", "userAgent", ""),
         ("平台 / 系统版本", "platform", "platformVersion"),
@@ -127,22 +117,41 @@ fn profile(e: &Value) -> Profile {
         ("WebRTC / Cookie", "rtc", "cookies"),
         ("PDF / 禁止追踪", "pdf", "dnt"),
     ] {
-        let mut value = brief(first);
-        if !second.is_empty() && !observed.is_null() {
-            value.push_str("  /  ");
-            value.push_str(&brief(second));
+        let left = brief(first);
+        let right = brief(second);
+        let value = pair(&left, &right);
+        if value.is_empty() { continue; }
+        let caption = match label.split_once(" / ") {
+            Some((_, b)) if left.is_empty() => b,
+            Some((a, _)) if right.is_empty() => a,
+            _ => label,
+        };
+        measured.push((caption.to_string(), value));
+    }
+    if !measured.is_empty() {
+        add("页面实测", "");
+        if let Some(at) = net["observedAt"].as_str().filter(|s| !s.is_empty()) {
+            add("采集时间", at);
         }
-        add(label, &value);
+        for (caption, value) in measured {
+            add(&caption, &value);
+        }
     }
     add("网络与地区", "");
     add("代理", &proxy);
-    add("出口 IP", &ip);
-    add("地区", &field(net, "region", "尚未检测"));
-    add("检测结果", &field(net, "status", "启动后自动检测"));
-    add("环境信息", "");
-    add("分组", &field(c, "group", "未分组"));
-    add("标签", &field(c, "tags", "无"));
-    add("备注", &field(c, "notes", "无"));
+    for (label,key) in [("出口 IP","ip"),("地区","region"),("检测结果","status")] {
+        if let Some(value)=net[key].as_str().filter(|v| !v.trim().is_empty()) {
+            add(label,value);
+        }
+    }
+    let mut section = false;
+    for (label,key) in [("分组","group"),("标签","tags"),("备注","notes")] {
+        let value=field(c,key,"");
+        if !value.is_empty() && value != "[]" {
+            if !section { add("环境信息",""); section=true; }
+            add(label,&value);
+        }
+    }
     let status = field(net, "status", "启动时按出口 IP 自动检测。");
     let state = if status.contains("失败") {
         "失败"
@@ -168,7 +177,17 @@ fn profile(e: &Value) -> Profile {
         recent: clock(&e["last"]),
         kernel: kernel.into(),
         cores: cores.into(),
-        platform: platform.trim().into(),
+        platform: platform.into(),
+        viewport_label: match (window.is_empty(), scale.is_empty()) {
+            (false,false) => "窗口与缩放",
+            (false,true) => "窗口",
+            _ => "缩放",
+        }.into(),
+        language_label: match (brief("language").is_empty(),brief("timezone").is_empty()) {
+            (false,false) => "语言与时区",
+            (false,true) => "语言",
+            _ => "时区",
+        }.into(),
         language: language.into(),
         viewport: viewport.into(),
         facts: model(facts),
@@ -179,6 +198,25 @@ fn profile(e: &Value) -> Profile {
         network_state: state.into(),
         checked: field(net, "checked", "").into(),
     }
+}
+#[test]
+fn profile_uses_only_observed_fingerprint_fields() {
+    let mut e = json!({"id":123456,"config":{"kernel":"150","cores":42,"brand":"Custom","width":1024,"height":768}});
+    let blank = profile(&e);
+    assert!(blank.cores.is_empty() && blank.viewport.is_empty() && blank.language.is_empty());
+    assert!(!blank.details.contains("页面实测"));
+    e["network"]=json!({"observed":{"model":"","touch":0,"pdf":false,"vendor":null,"architecture":"x86","timezone":"Asia/Tokyo","scale":1.25}});
+    let shown=profile(&e);
+    assert_eq!(shown.viewport_label.as_str(),"缩放");
+    assert_eq!(shown.language_label.as_str(),"时区");
+    for value in ["触控点    0","PDF    否","架构    x86","缩放    125%"] {
+        assert!(shown.details.contains(value));
+    }
+    for missing in ["未提供","待采集","型号","内存","显卡","WebGL","位数","Custom","逻辑处理器","窗口"] {
+        assert!(!shown.details.contains(missing));
+    }
+    e["pendingRestart"]=json!(1);
+    assert!(!profile(&e).details.contains("页面实测"));
 }
 fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))

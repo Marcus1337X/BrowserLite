@@ -312,6 +312,22 @@ def browser():
         return result
     check("automatic browser locale, time zone and network API",regional)
 
+    def optional_fields():
+        # The fixture can deny graphics even when the host supports it.
+        js("window.originalContext=HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind.startsWith('webgl')?null:window.originalContext.call(this,kind,...args)};true")
+        try:
+            for _ in range(2):
+                summary=debug("BrowserLite.summary")["result"]["value"]
+                assert not {"webgl","renderer","vendor"}.intersection(summary)
+                assert summary["cores"] and summary["userAgent"]
+                assert all(v is not None and v!="" for v in summary.values())
+                detailed=debug("BrowserLite.fingerprint")["result"]["value"]
+                assert "gpu" not in detailed and detailed["canvas"].startswith("data:image/")
+            assert js("document.title")=="BrowserLite"
+        finally:
+            js("HTMLCanvasElement.prototype.getContext=window.originalContext;delete window.originalContext")
+    check("missing WebGL omits graphics fields and keeps page responsive",optional_fields)
+
     def gui():
         import ctypes
         from ctypes import wintypes
@@ -344,7 +360,8 @@ def browser():
                 assert user.PostMessageW(hwnd,message,flags,point)
                 time.sleep(.15)
             eventually(lambda:app("export")["seed"]!=before["seed"])
-            assert app("list")["environments"][0]["pendingRestart"]
+            changed=app("list")["environments"][0]
+            assert changed["pendingRestart"] and "observed" not in changed["network"]
             user.PostMessageW(wintypes.HWND(handles[0]),0x10,0,0)
             assert window.wait(timeout=15)==0
             assert js("document.title")=="BrowserLite"
@@ -575,6 +592,7 @@ def browser():
         a=app("create",config={"name":"A","mode":"random"})["id"]
         b=app("copy",id=a,config={"name":"B"})["id"]
         assert app("export",id=a)["seed"]!=app("export",id=b)["seed"]
+        assert app("network_test",id=b)["network"] is None
         endpoint={a:"/tiny-text",b:"/tiny-binary"}
         bodies={}
         for i in (a,b,a,b):

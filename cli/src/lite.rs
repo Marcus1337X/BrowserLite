@@ -81,15 +81,23 @@ fn kernel(c: &Connection, dir: &Path, a: &Value, remove: bool) -> Result<Value> 
     let base = dir.join("kernels");
     let dest = base.join(v);
     if remove {
+        if v==bundle::VERSION{return Err("内置内核不可移除".into());}
         if c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE json_extract(cfg,'$.kernel')=?1 OR json_extract(active,'$.kernel')=?1)",[v],|r|r.get::<_,bool>(0))?{return Err("kernel in use".into())}
         if c.execute("DELETE FROM kernels WHERE version=?1", [v])? == 0 {
             return Err("unknown kernel".into());
         }
         fs::remove_dir_all(dest)?;
     } else {
-        fs::create_dir_all(&base)?;
-        let tmp = tempfile::tempdir_in(&base)?;
-        let file = fs::File::open(a["path"].as_str().ok_or("path required")?)?;
+        let file=fs::File::open(a["path"].as_str().ok_or("path required")?)?;
+        install_kernel(c,dir,v,file)?;
+    }
+    list(c)
+}
+fn install_kernel(c:&Connection, dir:&Path, v:&str, file:impl std::io::Read+std::io::Seek)->Result<()>{
+    let base=dir.join("kernels");
+    let dest=base.join(v);
+    fs::create_dir_all(&base)?;
+    let tmp=tempfile::tempdir_in(&base)?;
         let mut zip = zip::ZipArchive::new(file)?;
         let mut chrome = None;
         for i in 0..zip.len() {
@@ -133,8 +141,7 @@ fn kernel(c: &Connection, dir: &Path, a: &Value, remove: bool) -> Result<Value> 
             ],
         )?;
         fs::rename(tmp.path(), dest)?;
-    }
-    list(c)
+    Ok(())
 }
 fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
@@ -152,7 +159,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
  _=>{}
  }
     let (mut id, mut cfg) = if matches!(op, "create" | "import") {
-        (0, json!({"mode":"default","name":"BrowserLite"}))
+        (0, json!({"mode":"default","name":"BrowserLite","kernel":bundle::VERSION}))
     } else if let Some(pair) = select(c, a)? {
         pair
     } else {
@@ -218,6 +225,7 @@ fn kernel_path(c: &Connection, v: &str) -> Result<String> {
         })?,
     )
 }
+pub mod bundle;
 pub mod capture;
 mod runtime;
 pub use runtime::*;

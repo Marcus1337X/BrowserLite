@@ -14,19 +14,9 @@ command = 'C:\工具\BrowserLite\BrowserLite.exe'
 args = ["--mcp"]
 ```
 
-从 [Fingerprint Chromium 150.0.7871.186](https://github.com/adryfish/fingerprint-chromium/releases/tag/150.0.7871.186) 下载 Windows x64 ZIP，使用 Get-FileHash 核对 SHA-256 为 `4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03`。只导入可信内核，文件格式检查无法验证来源。
+发布版 EXE 内置 [Fingerprint Chromium 150.0.7871.186](https://github.com/adryfish/fingerprint-chromium/releases/tag/150.0.7871.186)。首次双击或首次调用 MCP 工具时，程序自动校验、解压到 data/kernels，并建立带独立指纹种子的默认环境。无需另外下载内核。后续启动复用原目录。请保留 data 目录以保留环境数据。
 
-依次向 `browserlite` 工具传入以下参数，替换 ZIP 路径。
-
-```json
-{"action":"kernel_import","version":"150.0.7871.186","path":"C:\\Downloads\\chromium.zip"}
-```
-
-```json
-{"action":"create","config":{"name":"测试","kernel":"150.0.7871.186","mode":"random","language":"zh-CN"}}
-```
-
-首个环境自动设为默认。使用 agent_browser_open 导航，其他环境通过 session 传入六位编号字符串。使用 agent_browser_close 关闭。通过 list 查看配置，edit 修改配置，copy 复制配置到新编号，default 切换默认，log 获取操作序号，replay 的 steps 传入操作序号数组。回放会重复实际网页操作。export 与 import 仅传递配置，不包含浏览器数据。
+使用 agent_browser_open 导航，其他环境通过 session 传入六位编号字符串。使用 agent_browser_close 关闭。通过 list 查看配置，edit 修改配置，copy 复制配置到新编号，default 切换默认，log 获取操作序号，replay 的 steps 传入操作序号数组。回放会重复实际网页操作。export 与 import 仅传递配置，不包含浏览器数据。
 
 ## 验证范围
 

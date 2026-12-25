@@ -8,7 +8,6 @@ import sys
 import threading
 
 exe = Path(sys.argv[1])
-archive = Path(sys.argv[2])
 version = "150.0.7871.186"
 
 
@@ -30,8 +29,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     url = f"http://127.0.0.1:{server.server_port}/"
     har = exe.parent / "data" / "mcp.har"
     commands = [
-        ("browserlite", dict(action="kernel_import", version=version, path=str(archive))),
-        ("browserlite", dict(action="edit", config=dict(kernel=version))),
+        ("browserlite", dict(action="list")),
+        ("browserlite", dict(action="export")),
         ("agent_browser_open", dict(url="about:blank")),
         ("agent_browser_network_har_start", {}),
         ("agent_browser_open", dict(url=url)),
@@ -48,6 +47,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     assert len(replies) == len(commands), result.stderr
     for i, reply in enumerate(replies, 1):
         assert reply["id"] == i and "result" in reply and not reply["result"].get("isError"), reply
+    initial = json.loads(replies[1]["result"]["content"][0]["text"])
+    assert initial["kernel"] == version and initial["seed"] > 0
     assert "Ready" in str(replies[5])
     check_har(har)
     print("MCP navigation, snapshot, HAR and close passed")

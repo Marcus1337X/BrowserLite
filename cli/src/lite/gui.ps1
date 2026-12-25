@@ -53,7 +53,30 @@ $timer=New-Object Windows.Forms.Timer
 $timer.Interval=5000
 $timer.Add_Tick({Update-BrowserLite})
 $search.Add_TextChanged({Update-BrowserLite})
-$form.Add_Shown({Update-BrowserLite;$timer.Start()})
+$form.Add_Shown({
+ $views[0].Text='正在准备内置指纹内核，首次打开会校验并解压文件，请稍候。'
+ $form.Refresh()
+ $startup=New-Object Diagnostics.ProcessStartInfo
+ $startup.FileName=$exe
+ $startup.Arguments='--prepare'
+ $startup.UseShellExecute=$false
+ $startup.CreateNoWindow=$true
+ $startup.RedirectStandardOutput=$true
+ $startup.StandardOutputEncoding=[Text.Encoding]::UTF8
+ $proc=[Diagnostics.Process]::Start($startup)
+ $script:prepare=$proc
+ $script:boot=New-Object Windows.Forms.Timer
+ $script:boot.Interval=300
+ $script:boot.Add_Tick({
+  if (!$script:prepare.HasExited){return}
+  $script:boot.Stop()
+  if ($script:prepare.ExitCode -ne 0){
+    $views[0].Text="首次启动失败。请检查目录写入权限和可用空间。"+[Environment]::NewLine+$script:prepare.StandardOutput.ReadToEnd()
+  }else{Update-BrowserLite;$timer.Start()}
+  $script:prepare.Dispose()
+ })
+ $script:boot.Start()
+})
 [void]$form.ShowDialog()
 $timer.Dispose()
 $form.Dispose()

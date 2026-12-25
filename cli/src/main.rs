@@ -1966,6 +1966,10 @@ fn shutdown_daemon_runtime(rt: tokio::runtime::Runtime) {
 }
 
 fn main() {
+    if env::args_os().nth(1).is_some_and(|x|x=="--prepare"){
+        if let Err(e)=lite::bundle::prepare(){println!("{e}");exit(1);}
+        return;
+    }
     if env::args_os().nth(1).is_some_and(|x| x == "--status") {
         match lite::status() {
             Ok(v) => println!("{v}"),

@@ -131,7 +131,14 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
             .map(|s| serde_json::from_str(&s))
             .transpose()?
             .unwrap_or(cfg);
-        if let Some(other)=tx.query_row("SELECT id FROM env WHERE owner IS NOT NULL AND id!=? LIMIT 1",[n],|r|r.get::<_,i64>(0)).optional()? {
+        if let Some(other) = tx
+            .query_row(
+                "SELECT id FROM env WHERE owner IS NOT NULL AND id!=? LIMIT 1",
+                [n],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+        {
             return Err(format!("busy: 环境 {other} 正在使用，请先关闭再切换").into());
         }
         launch(&tx, n, &current)?;
@@ -177,7 +184,16 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     {
         c.execute(
             "INSERT INTO log(id,tool,args,result) VALUES(?1,?2,?3,?4)",
-            params![id, name, a.to_string(), if name=="browserlite"{response(json!({"id":id,"action":a["action"]}),false).to_string()}else{result.to_string()}],
+            params![
+                id,
+                name,
+                a.to_string(),
+                if name == "browserlite" {
+                    response(json!({"id":id,"action":a["action"]}), false).to_string()
+                } else {
+                    result.to_string()
+                }
+            ],
         )?;
     }
     Ok(result)
@@ -261,19 +277,22 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
             }
             return Ok(response(json!(out), false));
         }
-        let (id,_)=select(&c,args)?.ok_or("environment not found")?;
-        let mut selected=Vec::new();
+        let (id, _) = select(&c, args)?.ok_or("environment not found")?;
+        let mut selected = Vec::new();
         for seq in args["steps"].as_array().ok_or("steps required")? {
-            let (name,s):(String,String)=c.query_row(
-                "SELECT tool,args FROM log WHERE seq=? AND id=? AND tool!='browserlite'",
-                params![seq.as_i64().ok_or("invalid step")?,id],
-                |r|Ok((r.get(0)?,r.get(1)?)),
-            ).optional()?.ok_or("step is not part of this environment")?;
-            selected.push((seq,name,s));
+            let (name, s): (String, String) = c
+                .query_row(
+                    "SELECT tool,args FROM log WHERE seq=? AND id=? AND tool!='browserlite'",
+                    params![seq.as_i64().ok_or("invalid step")?, id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or("step is not part of this environment")?;
+            selected.push((seq, name, s));
         }
-        for (seq,name,s) in selected {
-            let mut a:Value=serde_json::from_str(&s)?;
-            a["session"]=json!(id.to_string());
+        for (seq, name, s) in selected {
+            let mut a: Value = serde_json::from_str(&s)?;
+            a["session"] = json!(id.to_string());
             let r = invoke(&mut c, &json!({"name":name,"arguments":a}), call)?;
             let failed = r["isError"] == true;
             out.push(json!({"step":seq,"result":r}));

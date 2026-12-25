@@ -240,11 +240,23 @@ fn render(ui: &Monitor, all: &RefCell<Vec<Profile>>, s: Value) {
             })
             .collect(),
     ));
-    if let Some(id)=s["changed"].as_i64(){
-        let running=data("environments").iter().any(|e|e["id"]==id && !e["owner"].is_null());
-        ui.set_toast(format!("环境 {id} 的指纹已更新{}",if running{"，下次启动生效"}else{""}).into());
-        let hide=ui.as_weak();
-        slint::Timer::single_shot(Duration::from_secs(3),move ||{if let Some(w)=hide.upgrade(){w.set_toast("".into())}});
+    if let Some(id) = s["changed"].as_i64() {
+        let running = data("environments")
+            .iter()
+            .any(|e| e["id"] == id && !e["owner"].is_null());
+        ui.set_toast(
+            format!(
+                "环境 {id} 的指纹已更新{}",
+                if running { "，下次启动生效" } else { "" }
+            )
+            .into(),
+        );
+        let hide = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_secs(3), move || {
+            if let Some(w) = hide.upgrade() {
+                w.set_toast("".into())
+            }
+        });
     }
     ui.set_ready(true);
     ui.set_updated(
@@ -311,11 +323,13 @@ pub fn gui() -> Result<()> {
     });
     let (tx, rx) = mpsc::sync_channel(1);
     let random_tx = tx.clone();
-    let weak=ui.as_weak();
-    ui.on_regenerate(move|key|{
-        if let Some(w)=weak.upgrade(){
-            if let Ok(id)=key.parse::<i64>() {
-                if random_tx.try_send(Some(id)).is_err(){w.set_message("正在刷新，请稍后再试".into());}
+    let weak = ui.as_weak();
+    ui.on_regenerate(move |key| {
+        if let Some(w) = weak.upgrade() {
+            if let Ok(id) = key.parse::<i64>() {
+                if random_tx.try_send(Some(id)).is_err() {
+                    w.set_message("正在刷新，请稍后再试".into());
+                }
             }
         }
     });
@@ -329,26 +343,37 @@ pub fn gui() -> Result<()> {
         let mut disk = String::new();
         let mut at = std::time::Instant::now();
         let mut prepared = false;
-        let mut requested=None;
+        let mut requested = None;
         loop {
             let result = (|| -> Result<Value> {
                 if !prepared {
                     bundle::prepare()?;
                     prepared = true;
                 }
-                let changed=requested.take();
-                if let Some(id)=changed {
-                    let mut c=db(&root())?;
-                    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let args=json!({"action":"regenerate","id":id});
-                    if select(&tx,&args)?.is_none(){return Err("所选环境已不存在".into());}
-                    manage(&tx,&root(),&args)?;
-                    tx.execute("INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",params![id,args.to_string(),json!({"action":"regenerate","source":"GUI","isError":false}).to_string()])?;
+                let changed = requested.take();
+                if let Some(id) = changed {
+                    let mut c = db(&root())?;
+                    let tx =
+                        c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let args = json!({"action":"regenerate","id":id});
+                    if select(&tx, &args)?.is_none() {
+                        return Err("所选环境已不存在".into());
+                    }
+                    manage(&tx, &root(), &args)?;
+                    tx.execute(
+                        "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
+                        params![
+                            id,
+                            args.to_string(),
+                            json!({"action":"regenerate","source":"GUI","isError":false})
+                                .to_string()
+                        ],
+                    )?;
                     tx.commit()?;
                 }
                 let mut s = snapshot(&mut sys, &exe)?;
-                if let Some(id)=changed{
-                    s["changed"]=json!(id);
+                if let Some(id) = changed {
+                    s["changed"] = json!(id);
                 }
                 if disk.is_empty() || at.elapsed().as_secs() >= 60 {
                     disk = size(disk_usage(&root()));
@@ -358,11 +383,13 @@ pub fn gui() -> Result<()> {
                 Ok(s)
             })()
             .map_err(|e| e.to_string());
-            if out.send(result).is_err(){break;}
-            match rx.recv_timeout(Duration::from_secs(5)){
-                Ok(id)=>requested=id,
-                Err(mpsc::RecvTimeoutError::Timeout)=>{},
-                Err(mpsc::RecvTimeoutError::Disconnected)=>break,
+            if out.send(result).is_err() {
+                break;
+            }
+            match rx.recv_timeout(Duration::from_secs(5)) {
+                Ok(id) => requested = id,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
     });

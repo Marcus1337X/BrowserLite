@@ -29,7 +29,10 @@ fn db(dir: &Path) -> Result<Connection> {
  CREATE TABLE IF NOT EXISTS debugging(env INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO settings VALUES ('maxSessions',1),('idleMs',300000),('pageSize',50),('previewBytes',65536),('warningBytes',268435456);")?;
-    c.execute("UPDATE settings SET value=1 WHERE key='maxSessions' AND value!=1",[])?;
+    c.execute(
+        "UPDATE settings SET value=1 WHERE key='maxSessions' AND value!=1",
+        [],
+    )?;
     c.execute_batch(events::SCHEMA)?;
     Ok(c)
 }
@@ -157,23 +160,30 @@ fn install_kernel(
 }
 fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
-    match op{
- "list"=>return list(c),
- "log"=>{
- let (id,_)=select(c,a)?.ok_or("environment not found")?;
- return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',CASE WHEN tool='browserlite' THEN json_object('isError',json_extract(result,'$.isError')) ELSE json(result) END) FROM log WHERE id={id} AND seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?))
- },
- "kernel_import"|"kernel_remove"=>return kernel(c,dir,a,op=="kernel_remove"),
- "settings"=>{
- for(k,v)in a["config"].as_object().ok_or("config required")?{
- if k=="maxSessions" && *v!=1 {return Err("同时只允许使用一个环境".into())}
- let val=v.as_i64().filter(|x|*x>0).ok_or("positive integer required")?;
- if c.execute("UPDATE settings SET value=?1 WHERE key=?2",params![val,k])?!=1{return Err("unknown setting".into())}
- }
- return list(c)
- },
- _=>{}
- }
+    match op {
+        "list" => return list(c),
+        "log" => {
+            let (id, _) = select(c, a)?.ok_or("environment not found")?;
+            return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',CASE WHEN tool='browserlite' THEN json_object('isError',json_extract(result,'$.isError')) ELSE json(result) END) FROM log WHERE id={id} AND seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?));
+        }
+        "kernel_import" | "kernel_remove" => return kernel(c, dir, a, op == "kernel_remove"),
+        "settings" => {
+            for (k, v) in a["config"].as_object().ok_or("config required")? {
+                if k == "maxSessions" && *v != 1 {
+                    return Err("同时只允许使用一个环境".into());
+                }
+                let val = v
+                    .as_i64()
+                    .filter(|x| *x > 0)
+                    .ok_or("positive integer required")?;
+                if c.execute("UPDATE settings SET value=?1 WHERE key=?2", params![val, k])? != 1 {
+                    return Err("unknown setting".into());
+                }
+            }
+            return list(c);
+        }
+        _ => {}
+    }
     let (mut id, mut cfg) = if matches!(op, "create" | "import") {
         (
             0,
@@ -222,10 +232,10 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
                 }
                 cfg.as_object_mut().unwrap().extend(patch.clone())
             }
-            if op == "regenerate" || (op=="copy" && cfg["mode"]=="random"){
+            if op == "regenerate" || (op == "copy" && cfg["mode"] == "random") {
                 cfg["mode"] = json!("random");
                 loop {
-                    let seed=number().max(1);
+                    let seed = number().max(1);
                     if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE json_extract(cfg,'$.seed')=?1 OR json_extract(active,'$.seed')=?1)",[seed],|r|r.get::<_,bool>(0))? {
                         cfg["seed"]=json!(seed);break;
                     }

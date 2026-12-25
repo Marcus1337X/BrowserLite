@@ -151,7 +151,9 @@ async fn launch_on_port(
 #[cfg(test)]
 mod tests {
     use super::*;
+#[cfg(unix)]
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(unix)]
     use tokio::net::TcpListener as TokioTcpListener;
 
     fn unused_port() -> u16 {

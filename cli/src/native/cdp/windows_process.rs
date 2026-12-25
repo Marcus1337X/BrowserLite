@@ -423,6 +423,7 @@ mod tests {
 
     #[test]
     #[ignore = "internal subprocess helper"]
+#[expect(clippy::zombie_processes,reason="this helper intentionally leaves a child behind to test job cleanup")]
     fn tree_helper() {
         std::fs::write(test_dir().join("desktop.txt"), desktop_name()).unwrap();
         let mut leaf = Command::new(std::env::current_exe().unwrap())

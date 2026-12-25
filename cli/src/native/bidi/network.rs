@@ -2551,10 +2551,10 @@ mod tests {
         let entry = &state.har_entries[0];
         assert_eq!(entry.post_data.as_deref(), Some("payload=har-probe"));
         assert_eq!(entry.request_body_size, 17);
-        assert!((entry.wall_time - 1_800_000_000.00025).abs() < 0.00001);
-        assert!((entry.response_started_timestamp.unwrap() - 1_800_000_000.40025).abs() < 0.00001);
+        assert!((entry.wall_time - 1800000000.00025).abs() < 0.00001);
+        assert!((entry.response_started_timestamp.unwrap() - 1800000000.40025).abs() < 0.00001);
         assert!(
-            (entry.response_completed_timestamp.unwrap() - 1_800_000_000.42025).abs() < 0.00001
+            (entry.response_completed_timestamp.unwrap() - 1800000000.42025).abs() < 0.00001
         );
         assert_eq!(entry.response_body.as_deref(), Some("har-response"));
         assert_eq!(

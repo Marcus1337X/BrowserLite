@@ -144,14 +144,10 @@ fn create_encryption_key_at(dir: &Path) -> bool {
         return false;
     }
     let hex: String = buf.iter().map(|b| format!("{:02x}", b)).collect();
-    if fs::write(&path, format!("{}\n", hex)).is_err() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
-    true
+let written=fs::write(&path,format!("{}\n",hex)).is_ok();
+#[cfg(unix)]
+if written {let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));}
+written
 }
 
 #[cfg(test)]

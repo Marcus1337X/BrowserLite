@@ -3475,7 +3475,7 @@ mod tests {
                 .send(Message::Text(
                     json!({ "method": "Runtime.consoleAPICalled", "params": {} })
                         .to_string()
-                        .into(),
+                        ,
                 ))
                 .await;
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;

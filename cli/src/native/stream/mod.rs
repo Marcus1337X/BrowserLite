@@ -876,6 +876,7 @@ mod tests {
         }
     }
 
+#[expect(clippy::result_large_err,reason="preserve upstream error payload without changing the API")]
     async fn try_connect_with_origin(
         port: u16,
         origin: &str,

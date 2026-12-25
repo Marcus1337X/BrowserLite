@@ -146,6 +146,7 @@ pub(super) fn check(checks: &mut Vec<Check>, opts: &DoctorOptions) {
         "agent-browser-doctor-webgpu-{}",
         uuid::Uuid::new_v4()
     ));
+#[cfg_attr(windows, expect(unused_mut, reason="mutated only for Unix permissions"))]
     let mut dir_builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {

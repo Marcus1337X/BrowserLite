@@ -855,11 +855,7 @@ mod tests {
         (port, accepted)
     }
 
-    fn lock_hooks() -> std::sync::MutexGuard<'static, ()> {
-        crate::poppy::TEST_ADDRESS_HOOKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
+
 
     /// A server that records the raw request it received and answers once.
     async fn recording_server() -> (u16, Arc<std::sync::Mutex<String>>) {
@@ -920,8 +916,7 @@ mod tests {
     #[tokio::test]
     async fn a_loopback_address_is_refused_before_a_socket_opens() {
         let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(false, guard.clone()).await;
         let (target_port, accepted) = counting_server().await;
@@ -939,8 +934,7 @@ mod tests {
     #[tokio::test]
     async fn a_link_local_address_is_refused_even_for_a_local_join() {
         let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(true, guard.clone()).await;
         let head = format!(
@@ -955,8 +949,7 @@ mod tests {
     #[tokio::test]
     async fn a_rebound_address_is_refused_before_a_socket_opens() {
         let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(false, guard.clone()).await;
         let (target_port, accepted) = counting_server_on("::1").await;
@@ -1023,8 +1016,7 @@ mod tests {
     #[tokio::test]
     async fn a_local_http_request_is_forwarded_without_proxy_headers() {
         let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(true, guard.clone()).await;
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -1084,7 +1076,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_post_join_proxy_still_pins_addresses() {
-        let _hooks = lock_hooks();
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(false, guard.clone()).await;
         proxy.switch_to_post_join(false).await;
@@ -1105,7 +1097,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_post_join_proxy_still_requires_the_secret() {
-        let _hooks = lock_hooks();
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(true, guard).await;
         proxy.switch_to_post_join(true).await;
@@ -1133,7 +1125,7 @@ mod tests {
 
     #[tokio::test]
     async fn stopping_the_proxy_closes_an_open_tunnel() {
-        let _hooks = lock_hooks();
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let mut proxy = join_proxy(true, test_guard()).await;
         let (target_port, _accepted) = counting_server().await;
         let mut stream = TcpStream::connect(("127.0.0.1", proxy.port()))
@@ -1171,7 +1163,7 @@ mod tests {
 
     #[tokio::test]
     async fn conflicting_framing_is_refused() {
-        let _hooks = lock_hooks();
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let proxy = join_proxy(true, test_guard()).await;
         let auth = authorization(&proxy);
         for (name, extra) in [
@@ -1200,7 +1192,7 @@ mod tests {
 
     #[tokio::test]
     async fn trailing_request_bytes_never_reach_the_origin() {
-        let _hooks = lock_hooks();
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let proxy = join_proxy(true, test_guard()).await;
         let (port, seen) = recording_server().await;
         let head = format!(

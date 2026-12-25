@@ -2401,8 +2401,7 @@ mod tests {
     #[tokio::test]
     async fn a_public_join_refuses_a_response_from_a_non_public_address() {
         let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+.lock().await;
         let guard = JoinGuard::new("s1", false, in_ms(5_000));
         guard.record_remote_address(
             "s1",
@@ -2556,8 +2555,7 @@ mod tests {
     #[tokio::test]
     async fn checkpoint_stops_at_first_block_and_bounds_binding_flood() {
         let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+.lock().await;
         let guard = JoinGuard::new("s1", false, in_ms(5_000));
         let (tx, mut rx) = tokio::sync::mpsc::channel(GUARD_EVENT_CAPACITY);
         for i in 0..GUARD_EVENT_CAPACITY {
@@ -2621,6 +2619,7 @@ mod tests {
     }
 
     /// Fake CDP endpoint that accepts one connection and answers every command.
+#[cfg(unix)]
     async fn spawn_idle_cdp_server() -> String {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
@@ -2817,11 +2816,11 @@ mod tests {
                             "params": event_params,
                             "sessionId": sid,
                         });
-                        let _ = ws.send(Message::Text(ev.to_string().into())).await;
+                        let _ = ws.send(Message::Text(ev.to_string())).await;
                     }
                     if let Some(id) = id {
                         let resp = json!({ "id": id, "result": {} });
-                        let _ = ws.send(Message::Text(resp.to_string().into())).await;
+                        let _ = ws.send(Message::Text(resp.to_string())).await;
                     }
                 }
             });
@@ -2879,11 +2878,11 @@ mod tests {
                         "params": { "disabledByPreference": true },
                         "sessionId": "FOREIGN",
                     });
-                    let _ = ws.send(Message::Text(ev.to_string().into())).await;
+                    let _ = ws.send(Message::Text(ev.to_string())).await;
                 }
                 if let Some(id) = id {
                     let resp = json!({ "id": id, "result": {} });
-                    let _ = ws.send(Message::Text(resp.to_string().into())).await;
+                    let _ = ws.send(Message::Text(resp.to_string())).await;
                 }
             }
         });

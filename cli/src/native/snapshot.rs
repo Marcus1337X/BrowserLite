@@ -4089,7 +4089,7 @@ mod cdp_scope_regressions {
                         let reply = json!({"id": request["id"], "result": result});
                         if ws
                             .send(tokio_tungstenite::tungstenite::Message::Text(
-                                reply.to_string().into(),
+                                reply.to_string(),
                             ))
                             .await
                             .is_err()

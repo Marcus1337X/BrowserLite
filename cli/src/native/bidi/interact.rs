@@ -3107,8 +3107,8 @@ mod tests {
                         recorded.lock().unwrap().push(context.to_string());
                         if context == "ctx-iframe" {
                             return FakeReply::Error {
-                                error: "no such frame".into(),
-                                message: "frame was removed".into(),
+                                error: "no such frame",
+                                message: "frame was removed",
                             };
                         }
                     }

@@ -9261,7 +9261,7 @@ hydration: -  phases: 0  hydratedComponents: 0"
         };
         let text = format_webmcp_context(&data, &opts).unwrap();
         let listed = text.matches(" [frame F1]: ").count();
-        assert!(listed >= 1 && listed < 13, "{text}");
+        assert!((1..13).contains(&listed), "{text}");
         assert!(
             text.starts_with(&format!(
                 "This page (https://page.example) provides 40 WebMCP tools; {listed} {} listed below:",

@@ -1097,6 +1097,7 @@ fn cleanup_restore_state_files(restore_key: &str) {
     }
 }
 
+#[cfg(unix)]
 async fn send_raw_http_request(port: u64, request: &str) -> String {
     let mut stream = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
         .await
@@ -20998,7 +20999,7 @@ async fn e2e_recording_cursor_stays_aligned_during_drag() {
     let mut measured = 0;
     let mut worst = 0;
     let mut positions = std::collections::HashSet::new();
-    for bytes in output.stdout.chunks_exact(640 * 80 * 3) {
+    for bytes in output.stdout.as_chunks::<{640*80*3}>().0 {
         let frame = image::RgbImage::from_raw(640, 80, bytes.to_vec()).unwrap();
         let line = (0..640).find(|&x| {
             let [r, g, b] = frame.get_pixel(x, 0).0;
@@ -25801,7 +25802,7 @@ fn e2e_pdf_bytes() -> Vec<u8> {
     let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
     stream.extend_from_slice(content);
     stream.extend_from_slice(b"endstream");
-    let objects = vec![
+    let objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 200] /Contents 4 0 R \
@@ -36334,8 +36335,10 @@ document.getElementById("me").addEventListener("click", () => { fetch("/api/me")
     drop(server);
 }
 
+#[cfg(unix)]
 struct PublicAddressForTest;
 
+#[cfg(unix)]
 impl PublicAddressForTest {
     fn set(ip: std::net::IpAddr) -> Self {
         *crate::poppy::TEST_PUBLIC_ADDRESS
@@ -36359,6 +36362,7 @@ impl PublicAddressForTest {
     }
 }
 
+#[cfg(unix)]
 impl Drop for PublicAddressForTest {
     fn drop(&mut self) {
         *crate::poppy::TEST_PUBLIC_ADDRESS
@@ -36403,6 +36407,7 @@ fn http_response(status: &str, headers: &str, body: &str) -> String {
     )
 }
 
+#[cfg(unix)]
 struct ForbiddenTarget {
     origin: String,
     connections: Arc<AtomicUsize>,
@@ -36410,6 +36415,7 @@ struct ForbiddenTarget {
     server: tokio::task::JoinHandle<()>,
 }
 
+#[cfg(unix)]
 async fn poppy_forbidden_target() -> ForbiddenTarget {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -36445,15 +36451,18 @@ async fn poppy_forbidden_target() -> ForbiddenTarget {
     }
 }
 
+#[cfg(unix)]
 enum PoppyJoinPage {
     Redirect(String),
     Html(String),
     HtmlWithSpeculationRules { html: String, rules_json: String },
 }
 
+#[cfg(unix)]
 const POPPY_FORM: &str =
     r#"<form method="post" action="/join"><input name="code" value="bc_e2e_code"></form>"#;
 
+#[cfg(unix)]
 async fn poppy_site(
     bind: &str,
     join_page: PoppyJoinPage,
@@ -36514,14 +36523,17 @@ async fn poppy_site(
     (origin, server)
 }
 
+#[cfg(unix)]
 async fn run_poppy_join(origin: &str) -> Value {
     run_poppy_join_with(origin, "echo '{\"signed_in\":true}'").await
 }
 
+#[cfg(unix)]
 async fn run_poppy_join_with(origin: &str, authorizer: &str) -> Value {
     run_poppy_join_with_options(origin, authorizer, None).await
 }
 
+#[cfg(unix)]
 async fn run_poppy_join_with_options(
     origin: &str,
     authorizer: &str,
@@ -36552,12 +36564,14 @@ async fn run_poppy_join_with_options(
 }
 
 /// A join site that also records every request line and serves a landing page.
+#[cfg(unix)]
 struct RecordingSite {
     origin: String,
     requests: Arc<Mutex<Vec<String>>>,
     server: tokio::task::JoinHandle<()>,
 }
 
+#[cfg(unix)]
 impl RecordingSite {
     fn hits(&self, needle: &str) -> usize {
         self.requests
@@ -36605,6 +36619,7 @@ impl RecordingSite {
     }
 }
 
+#[cfg(unix)]
 async fn wait_for_report(site: &RecordingSite, tag: &str) -> Value {
     for _ in 0..200 {
         if let Some(report) = site.report(tag) {
@@ -36618,6 +36633,7 @@ async fn wait_for_report(site: &RecordingSite, tag: &str) -> Value {
     );
 }
 
+#[cfg(unix)]
 async fn wait_for_query(site: &RecordingSite, path: &str, key: &str) -> String {
     for _ in 0..200 {
         if let Some(value) = site.query(path, key) {
@@ -36631,6 +36647,7 @@ async fn wait_for_query(site: &RecordingSite, path: &str, key: &str) -> String {
     );
 }
 
+#[cfg(unix)]
 async fn wait_for_handshake(handshakes: &Arc<AtomicUsize>) {
     for _ in 0..200 {
         if handshakes.load(Ordering::SeqCst) >= 1 {
@@ -36641,6 +36658,7 @@ async fn wait_for_handshake(handshakes: &Arc<AtomicUsize>) {
     panic!("no WebSocket handshake reached the landing page's server");
 }
 
+#[cfg(unix)]
 async fn poppy_site_recording(
     bind: &str,
     join_page: PoppyJoinPage,
@@ -36703,6 +36721,7 @@ async fn poppy_site_recording(
 
 /// A page probe that records how `fetch` fails, both as a rejected native
 /// promise and as a rejected guarded one.
+#[cfg(unix)]
 fn fetch_probe_script(mode: &str) -> String {
     let keepalive = if mode == "guarded" {
         "probe('keepalive', () => fetch('/ka', { keepalive: true })),"

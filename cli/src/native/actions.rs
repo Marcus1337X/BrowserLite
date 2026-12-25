@@ -22566,7 +22566,7 @@ pub(crate) mod tests {
                             "result": { "product": "Chrome/1.0.0.0" },
                         });
                         if ws
-                            .send(Message::Text(reply.to_string().into()))
+                            .send(Message::Text(reply.to_string()))
                             .await
                             .is_err()
                         {
@@ -22646,7 +22646,7 @@ pub(crate) mod tests {
                 };
                 for event in events {
                     if ws
-                        .send(Message::Text(event.to_string().into()))
+                        .send(Message::Text(event.to_string()))
                         .await
                         .is_err()
                     {
@@ -22654,7 +22654,7 @@ pub(crate) mod tests {
                     }
                 }
                 if ws
-                    .send(Message::Text(response.to_string().into()))
+                    .send(Message::Text(response.to_string()))
                     .await
                     .is_err()
                 {
@@ -22814,7 +22814,7 @@ pub(crate) mod tests {
                     };
                     for event in events {
                         if ws
-                            .send(Message::Text(event.to_string().into()))
+                            .send(Message::Text(event.to_string()))
                             .await
                             .is_err()
                         {
@@ -22822,7 +22822,7 @@ pub(crate) mod tests {
                         }
                     }
                     if ws
-                        .send(Message::Text(response.to_string().into()))
+                        .send(Message::Text(response.to_string()))
                         .await
                         .is_err()
                     {
@@ -22879,7 +22879,8 @@ pub(crate) mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
-        let navigated_sessions: std::sync::Arc<std::sync::Mutex<Vec<(Option<String>, String)>>> =
+type Navigation=(Option<String>,String);
+        let navigated_sessions: std::sync::Arc<std::sync::Mutex<Vec<Navigation>>> =
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let server_navs = navigated_sessions.clone();
         tokio::spawn(async move {
@@ -22924,7 +22925,7 @@ pub(crate) mod tests {
                 };
                 for event in events {
                     if ws
-                        .send(Message::Text(event.to_string().into()))
+                        .send(Message::Text(event.to_string()))
                         .await
                         .is_err()
                     {
@@ -22932,7 +22933,7 @@ pub(crate) mod tests {
                     }
                 }
                 if ws
-                    .send(Message::Text(response.to_string().into()))
+                    .send(Message::Text(response.to_string()))
                     .await
                     .is_err()
                 {
@@ -23016,7 +23017,7 @@ pub(crate) mod tests {
                     _ => json!({"id": id, "result": {}}),
                 };
                 if ws
-                    .send(Message::Text(response.to_string().into()))
+                    .send(Message::Text(response.to_string()))
                     .await
                     .is_err()
                 {
@@ -23374,7 +23375,7 @@ pub(crate) mod tests {
                     _ => json!({"id": id, "result": {}}),
                 };
                 if ws
-                    .send(Message::Text(response.to_string().into()))
+                    .send(Message::Text(response.to_string()))
                     .await
                     .is_err()
                 {
@@ -29401,11 +29402,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_relaunch_step_that_fails_after_launch_restores_the_previous_setup() {
-        let rollback = {
-            let mut setup = SessionSetup::default();
-            setup.viewport = Some(viewport(800, 600, false));
-            setup
-        };
+let rollback=SessionSetup{viewport:Some(viewport(800,600,false)),..Default::default()};
         for (result, restored) in [(Err("failed".to_string()), true), (Ok(()), false)] {
             let mut state = DaemonState::new();
             state.session_setup = SessionSetup::default();

@@ -422,6 +422,7 @@ fn user_js(options: &LaunchOptions) -> String {
 }
 
 pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+#[cfg_attr(windows, expect(unused_mut, reason="mutated only for Unix permissions"))]
     let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
@@ -919,14 +920,14 @@ mod tests {
 
         let fixed = [firefox_fixed.to_str().unwrap()];
         assert_eq!(
-            find_firefox_with(None, None, &fixed, &[zen_fixed.clone()]).unwrap(),
+            find_firefox_with(None, None, &fixed, std::slice::from_ref(&zen_fixed)).unwrap(),
             firefox_fixed,
             "a standard Firefox install still wins over a Zen GUI install"
         );
 
         std::fs::remove_file(&firefox_fixed).unwrap();
         assert_eq!(
-            find_firefox_with(None, None, &fixed, &[zen_fixed.clone()]).unwrap(),
+            find_firefox_with(None, None, &fixed, std::slice::from_ref(&zen_fixed)).unwrap(),
             zen_fixed,
             "Zen's GUI install location is found without --executable-path"
         );

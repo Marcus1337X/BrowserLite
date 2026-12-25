@@ -24,7 +24,7 @@ args = ["--mcp"]
 
 [运行概览](docs/monitor/overview.png) · [MCP 连接](docs/monitor/clients.png) · [操作日志](docs/monitor/logs.png) · [小窗口](docs/monitor/compact.png) · [指纹详情](docs/monitor/details.png)
 
-以上为 Windows 软件渲染器截图，使用合成数据。
+以上为 Windows 软件渲染器截图，使用合成数据。下载源码后双击 [本地预览页](docs/monitor/index.html)，可用左右方向键切换六个视图。
 
 双击打开后默认显示环境列表。名称、六位编号、分组、标签、代理、出口 IP 和地区均可搜索。运行状态与默认标记相互独立。最近使用按浏览器操作日志显示本地时间。点选一行查看摘要，点击详情查看分组摘要，复制按钮只复制当前行编号。新建和编辑仍由 MCP 执行。环境可选字段包括 `group`、`tags`（字符串数组）和 `notes`。
 

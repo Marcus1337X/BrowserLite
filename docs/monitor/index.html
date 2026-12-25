@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrowserLite · Windows 界面预览</title>
+<style>
+*{box-sizing:border-box}body{font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:#182a40;background:#eef3f9;margin:0}
+main{width:min(840px,100%);margin:4vh auto;padding:16px}
+header,nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+header{justify-content:space-between}h1{font-size:20px;margin:0}span,p{color:#546982;font-size:13px}
+nav{margin:18px 0}button{background:transparent;border:1px solid transparent;color:#395271;border-radius:7px;padding:7px 11px;font:inherit;cursor:pointer}
+button:hover{background:white}button[aria-pressed=true]{background:#135fbd;color:white}
+img{display:block;max-width:100%;height:auto;border-radius:9px;margin:auto;box-shadow:0 10px 30px #1c3c611f,0 0 0 1px #223e5a20}
+p{text-align:center;margin-top:18px}
+</style>
+<main>
+<header><h1>BrowserLite</h1><span>Windows 实际截图 · 模拟环境数据</span></header>
+<nav aria-label="界面截图"></nav>
+<img src="environments.png" alt="环境列表">
+<p>点击上方按钮或使用左右方向键切换截图。预览不会启动浏览器内核。</p>
+</main>
+<script>
+const views = [['环境列表','environments'],['指纹详情','details'],['小窗口','compact'],['运行概览','overview'],['MCP 连接','clients'],['操作日志','logs']];
+let current=0;
+const img=document.querySelector('img');
+const buttons=views.map(([title],i)=>{
+  const b=document.createElement('button');
+  b.textContent=title;
+  b.onclick=()=>show(i);
+  document.querySelector('nav').append(b);
+  return b;
+});
+function show(i){
+  current=(i+views.length)%views.length;
+  buttons.forEach((b,n)=>b.setAttribute('aria-pressed',n===current));
+  img.alt=views[current][0];
+  img.src=views[current][1]+'.png';
+}
+document.onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    show(current+(e.key==='ArrowRight'?1:-1));
+    buttons[current].focus();
+  }
+};
+show(0);
+</script>
+</html>

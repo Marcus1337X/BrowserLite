@@ -212,7 +212,12 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         }
         if matches!(
             v["event"].as_str(),
-            Some("BrowserLite.pageException" | "Runtime.exceptionThrown" | "Network.loadingFailed" | "Audits.issueAdded")
+            Some(
+                "BrowserLite.pageException"
+                    | "Runtime.exceptionThrown"
+                    | "Network.loadingFailed"
+                    | "Audits.issueAdded"
+            )
         ) || v["details"]["result"]["isError"] == true
         {
             errors += 1;

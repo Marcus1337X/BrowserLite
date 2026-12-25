@@ -133,15 +133,27 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     };
     // A killed writer never gets to finalize the index. Only reconcile when
     // no live client owns the environment. Never infer success from file size.
-    if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=? AND owner IS NOT NULL)", [id], |r| r.get::<_,bool>(0))? {
+    if !c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM env WHERE id=? AND owner IS NOT NULL)",
+        [id],
+        |r| r.get::<_, bool>(0),
+    )? {
         let mut pending = c.prepare("SELECT seq,file FROM bodies WHERE env=? AND complete=0 AND error='capture pending or interrupted'")?;
-        let files = pending.query_map([id], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        for (seq,file) in files {
+        let files = pending
+            .query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (seq, file) in files {
             let (bytes, error) = match fs::metadata(dir.join("bodies").join(file)) {
-                Ok(meta) => (meta.len(), "capture interrupted before finalization".to_owned()),
-                Err(e) => (0,e.to_string()),
+                Ok(meta) => (
+                    meta.len(),
+                    "capture interrupted before finalization".to_owned(),
+                ),
+                Err(e) => (0, e.to_string()),
             };
-            c.execute("UPDATE bodies SET bytes=?,error=? WHERE seq=? AND complete=0", params![bytes,error,seq])?;
+            c.execute(
+                "UPDATE bodies SET bytes=?,error=? WHERE seq=? AND complete=0",
+                params![bytes, error, seq],
+            )?;
         }
     }
     let used = c.query_row("SELECT coalesce(sum(bytes),0) FROM bodies", [], |r| {
@@ -321,10 +333,18 @@ pub fn attach(client: &Arc<CdpClient>) {
                 if event.params["name"] != "__browserLitePageError" {
                     continue;
                 }
-                let Some(payload) = event.params["payload"].as_str() else {continue};
-                let Ok(mut details) = serde_json::from_str::<Value>(payload) else {continue};
-                if !matches!(details["kind"].as_str(), Some("error" | "unhandledrejection"))
-                    || !details["message"].is_string() || !details["stack"].is_string() {
+                let Some(payload) = event.params["payload"].as_str() else {
+                    continue;
+                };
+                let Ok(mut details) = serde_json::from_str::<Value>(payload) else {
+                    continue;
+                };
+                if !matches!(
+                    details["kind"].as_str(),
+                    Some("error" | "unhandledrejection")
+                ) || !details["message"].is_string()
+                    || !details["stack"].is_string()
+                {
                     continue;
                 }
                 details["executionContextId"] = event.params["executionContextId"].clone();
@@ -453,36 +473,60 @@ mod tests {
         struct Limited(fs::File);
         impl Write for Limited {
             fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-                if self.0.metadata()?.len() >= 3 { return Err(io::ErrorKind::StorageFull.into()); }
+                if self.0.metadata()?.len() >= 3 {
+                    return Err(io::ErrorKind::StorageFull.into());
+                }
                 self.0.write(&buf[..buf.len().min(3)])
             }
-            fn flush(&mut self) -> io::Result<()> {self.0.flush()}
+            fn flush(&mut self) -> io::Result<()> {
+                self.0.flush()
+            }
         }
         let tmp = tempfile::tempdir()?;
         let c = db(tmp.path())?;
         let dir = tmp.path().join("bodies");
         fs::create_dir(&dir)?;
-        let event = CdpEvent {method:"Network.responseReceived".into(), session_id:None,params:json!({"requestId":"id"})};
-        for crash in [false,true] {
-            let mut body = Body::open(&c,&dir,123456,&event,"response",&json!({"url":"http://localhost/"}))?;
+        let event = CdpEvent {
+            method: "Network.responseReceived".into(),
+            session_id: None,
+            params: json!({"requestId":"id"}),
+        };
+        for crash in [false, true] {
+            let mut body = Body::open(
+                &c,
+                &dir,
+                123456,
+                &event,
+                "response",
+                &json!({"url":"http://localhost/"}),
+            )?;
             let seq = body.seq;
             let mut writer = Limited(body.file.try_clone()?);
-            let failure = body.progress.append(&mut writer,b"abcdef").unwrap_err();
-            assert_eq!(failure.kind(),io::ErrorKind::StorageFull);
+            let failure = body.progress.append(&mut writer, b"abcdef").unwrap_err();
+            assert_eq!(failure.kind(), io::ErrorKind::StorageFull);
             let message = failure.to_string();
-            body.failure=Some(message.clone());
-            if crash { drop(body); } else { body.finish(&c,None)?; }
-            let result=query(&c,tmp.path(),123456,&json!({"action":"bodies","after":seq-1}))?;
-            let item=&result["entries"][0];
-            assert_eq!(item["bytes"],3);
-            assert_eq!(item["complete"],0);
+            body.failure = Some(message.clone());
+            if crash {
+                drop(body);
+            } else {
+                body.finish(&c, None)?;
+            }
+            let result = query(
+                &c,
+                tmp.path(),
+                123456,
+                &json!({"action":"bodies","after":seq-1}),
+            )?;
+            let item = &result["entries"][0];
+            assert_eq!(item["bytes"], 3);
+            assert_eq!(item["complete"], 0);
             if crash {
                 assert!(item["error"].as_str().unwrap().contains("interrupted"));
             } else {
-                assert_eq!(item["error"],message);
+                assert_eq!(item["error"], message);
             }
-            let data=query(&c,tmp.path(),123456,&json!({"action":"body","seq":seq}))?;
-            assert_eq!(data["base64"],"YWJj");
+            let data = query(&c, tmp.path(), 123456, &json!({"action":"body","seq":seq}))?;
+            assert_eq!(data["base64"], "YWJj");
         }
         Ok(())
     }

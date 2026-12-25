@@ -47,6 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         })
         .collect::<Vec<_>>();
+    let first = profiles[0].clone();
     ui.set_profiles(ModelRc::new(VecModel::from(profiles)));
     let entries = |rows: Vec<(&str, &str, &str, &str)>| {
         ModelRc::new(VecModel::from(
@@ -107,7 +108,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 slint::quit_event_loop().unwrap();
             } else if i == 4 {
                 ui.set_page(0);
-                ui.window().set_size(slint::LogicalSize::new(1000., 620.));
+                ui.set_total(1);
+                ui.set_profiles(ModelRc::new(VecModel::from(vec![first.clone()])));
+                ui.window().set_size(slint::LogicalSize::new(760., 462.));
             } else {
                 ui.set_page(i);
             }

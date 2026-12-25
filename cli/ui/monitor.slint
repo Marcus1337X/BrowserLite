@@ -7,7 +7,7 @@ export struct Profile {
 }
 export struct Entry { label: string, info: string, value: string, note: string, bad: bool, detail: string }
 component Label inherits Text {
-    font-size: 14px;
+    font-size: 13px;
     color: #1c2a3c;
     vertical-alignment: center;
     wrap: no-wrap;
@@ -30,8 +30,8 @@ component Action inherits Rectangle {
     in property <string> glyph;
     in property <bool> accent;
     callback activate();
-    height: 34px;
-    width: label == "" ? 34px : 108px;
+    height: 30px;
+    width: label == "" ? 30px : 99px;
     border-radius: 6px;
     border-width: 1px;
     border-color: accent ? #1268ba : #d7dfe7;
@@ -51,28 +51,32 @@ component Nav inherits Rectangle {
     in property <string> label;
     in property <string> glyph;
     in property <bool> current;
-    in property <string> badge;
     callback chosen();
-    height: 43px;
-    border-radius: 7px;
-    background: current ? #dceafa : tap.has-hover ? #e6edf5 : transparent;
-    if current: Rectangle { x: 0; y: 11px; height: 21px; width: 3px; border-radius: 2px; background: #006cc8; }
-    HorizontalLayout {
-        padding-left: 14px; padding-right: 12px; spacing: 12px;
-        Symbol { width: 19px; text: root.glyph; color: root.current ? #0067bf : #42566c; }
-        Label { text: root.label; horizontal-stretch: 1; font-weight: root.current ? 600 : 400; }
-        Sub { text: root.badge; }
+    height: 54px;
+    border-radius: 10px;
+    background: current ? #155ccd : tap.has-hover ? #314765 : transparent;
+    VerticalLayout {
+        padding-top: 7px; padding-bottom: 6px; spacing: 3px;
+        Symbol { text: root.glyph; font-size: 17px; color: root.current ? white : #cadef4; }
+        Sub { text: root.label; horizontal-alignment: center; color: root.current ? white : #c8d7e7; }
     }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.chosen(); }
     tap := TouchArea { clicked => { root.chosen(); } mouse-cursor: pointer; }
 }
+component Pair inherits HorizontalLayout {
+    in property <string> caption;
+    in property <string> value;
+    spacing: 6px;
+    Sub { width: 72px; text: root.caption; }
+    Label { text: root.value; font-size: 12px; horizontal-stretch: 1; }
+}
 component Filter inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     callback choose();
-    width: caption.preferred-width + 8px; height: 40px;
+    width: caption.preferred-width + 8px; height: 32px;
     caption := Label { text: root.label; horizontal-alignment: center; font-weight: root.selected ? 600 : 400; color: root.selected ? #0068ba : #596b7e; }
     Rectangle { width: parent.width; height: 3px; y: parent.height - self.height; background: root.selected ? #0074cc : tap.has-hover ? #bcccdc : transparent; border-radius: 2px; }
     tap := TouchArea { clicked => { root.choose(); } mouse-cursor: pointer; }
@@ -93,15 +97,15 @@ component Metric inherits Card {
     in property <string> label;
     in property <string> value;
     in property <string> glyph;
-    height: 108px;
+    height: 82px;
     VerticalLayout {
-        padding: 16px; spacing: 8px;
+        padding: 10px; spacing: 4px;
         HorizontalLayout {
             spacing: 9px;
             Symbol { text: root.glyph; color: #1268ba; }
             Label { text: root.label; color: #54687c; horizontal-stretch: 1; }
         }
-        Label { text: root.value; font-size: 24px; font-weight: 600; }
+        Label { text: root.value; font-size: 20px; font-weight: 600; }
     }
 }
 
@@ -112,13 +116,13 @@ component ProfileLine inherits Rectangle {
     callback inspect();
     callback select-row();
     callback copy-id();
-    height: header ? 42px : 70px;
+    height: header ? 31px : 51px;
     background: header ? #f6f8fb : selected ? #edf5ff : hover.has-hover ? #f6faff : white;
     Rectangle { height: 1px; y: parent.height - 1px; background: #e9edf2; }
     if selected: Rectangle { x: 0px; width: 3px; height: 30px; border-radius: 2px; background: #1173c9; }
     hover := TouchArea { enabled: !root.header; clicked => { root.select-row(); } double-clicked => { root.inspect(); } }
     HorizontalLayout {
-        padding-left: 17px; padding-right: 12px; spacing: 10px;
+        padding-left: 10px; padding-right: 8px; spacing: 6px;
         HorizontalLayout {
             min-width: 150px; horizontal-stretch: 1; spacing: 10px;
             if root.header: Sub { text: "环境名称 / 编号"; }
@@ -132,7 +136,7 @@ component ProfileLine inherits Rectangle {
                 alignment: center; spacing: 3px;
                 HorizontalLayout {
                     spacing: 6px;
-                    Label { text: root.item.label; font-weight: 600; max-width: 164px; }
+                    Label { text: root.item.label; font-weight: 600; max-width: 134px; }
                     if root.item.primary: Sub { text: "默认"; color: #1564ae; }
                     Rectangle { horizontal-stretch: 1; }
                 }
@@ -140,7 +144,7 @@ component ProfileLine inherits Rectangle {
             }
         }
         HorizontalLayout {
-            width: 86px; spacing: 7px;
+            width: 68px; spacing: 5px;
             if root.header: Sub { text: "状态"; }
             if !root.header: Rectangle { width: 8px; Dot { on: root.item.running; } }
             if !root.header: Label {
@@ -150,24 +154,24 @@ component ProfileLine inherits Rectangle {
             }
         }
         VerticalLayout {
-            width: 115px; alignment: center; spacing: 3px;
+            width: 101px; alignment: center; spacing: 3px;
             if root.header: Sub { text: "指纹 / 内核"; }
             if !root.header: Label { text: root.item.mode; font-size: 13px; }
             if !root.header: Sub { text: root.item.kernel; }
         }
         VerticalLayout {
-            width: 124px; alignment: center; spacing: 3px;
+            width: 112px; alignment: center; spacing: 3px;
             if root.header: Sub { text: "出口 IP / 地区"; }
             if !root.header: Label { text: root.item.address; font-size: 13px; }
             if !root.header: Sub { text: root.item.region == "" ? root.item.proxy : root.item.region; }
         }
         Rectangle {
-            width: 105px;
+            width: 90px;
             if root.header: Sub { text: "最近使用"; }
             if !root.header: Label { text: root.item.recent; font-size: 13px; }
         }
         HorizontalLayout {
-            width: 86px; spacing: 8px;
+            width: 81px; spacing: 5px;
             if root.header: Sub { text: "操作"; horizontal-alignment: center; }
             if !root.header: Rectangle { width: 34px; Action { glyph: "\u{E8C8}"; accessible-label: "复制编号"; activate => { root.copy-id(); } } }
             if !root.header: Rectangle {
@@ -185,12 +189,12 @@ component Records inherits Card {
     callback view(string,string);
     VerticalLayout {
         padding: 1px;
-        Label { text: "    " + root.heading; height: 50px; font-weight: 600; font-size: 16px; }
+        Label { text: "    " + root.heading; height: 38px; font-weight: 600; font-size: 14px; }
         if root.rows.length == 0: Sub { text: root.empty; horizontal-alignment: center; }
         if root.rows.length > 0: ScrollView {
             VerticalLayout {
                 for item in root.rows: Rectangle {
-                    height: 54px;
+                    height: 42px;
                     background: target.has-hover ? #f1f6fc : white;
                     Rectangle { height: 1px; y: 0; background: #edf0f4; }
                     HorizontalLayout {
@@ -210,10 +214,10 @@ component Records inherits Card {
 
 export component Monitor inherits Window {
     title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  只读监视器";
-    preferred-width: 1160px;
-    preferred-height: 752px;
-    min-width: 1000px;
-    min-height: 620px;
+    preferred-width: 846px;
+    preferred-height: 520px;
+    min-width: 760px;
+    min-height: 462px;
     background: #eff4fa;
     default-font-family: "Microsoft YaHei UI";
     default-font-size: 14px;
@@ -252,64 +256,58 @@ export component Monitor inherits Window {
         dialog-body = detail;
     }
     HorizontalLayout {
-        VerticalLayout {
-            width: 192px; padding-left: 12px; padding-right: 12px; padding-top: 22px; padding-bottom: 20px; spacing: 5px;
-            HorizontalLayout {
-                padding-left: 9px; spacing: 10px; height: 42px;
+        Rectangle {
+            width: 66px;
+            background: #142741;
+            VerticalLayout {
+                padding: 7px; spacing: 5px;
                 Rectangle {
-                    width: 34px; height: 34px; border-radius: 10px;
-                    background: @linear-gradient(145deg, #10a8e1, #1557ca);
-                    Rectangle { x: 8px; y: 8px; width: 18px; height: 13px; border-width: 2px; border-color: white; border-radius: 3px; }
-                    Rectangle { x: 11px; y: 14px; width: 14px; height: 11px; background: #99f2f1; border-radius: 3px; }
+                    height: 55px;
+                    Rectangle {
+                        width: 32px; height: 32px; border-radius: 9px; background: #2072ec;
+                        Rectangle { x: 7px; y: 7px; width: 18px; height: 13px; border-width: 2px; border-color: white; border-radius: 3px; }
+                        Rectangle { x: 10px; y: 13px; width: 15px; height: 11px; background: #7de9e3; border-radius: 3px; }
+                    }
                 }
-                Label { text: "BrowserLite"; font-size: 18px; font-weight: 700; horizontal-stretch: 1; }
-            }
-            Rectangle { height: 20px; }
-            Sub { text: "   工作区"; height: 28px; }
-            Nav { label: "浏览器环境"; glyph: "\u{E71D}"; current: root.page == 0; badge: root.total; chosen => { root.page = 0; } }
-            Nav { label: "运行概览"; glyph: "\u{E9D9}"; current: root.page == 1; chosen => { root.page = 1; } }
-            Nav { label: "MCP 连接"; glyph: "\u{E703}"; current: root.page == 2; badge: root.connected; chosen => { root.page = 2; } }
-            Nav { label: "操作日志"; glyph: "\u{E81C}"; current: root.page == 3; chosen => { root.page = 3; } }
-            Rectangle { vertical-stretch: 1; }
-            Rectangle { height: 1px; background: #dae2ed; }
-            HorizontalLayout {
-                padding: 10px; spacing: 10px; height: 64px;
-                Symbol { text: "\u{E72E}"; color: #53718c; }
-                VerticalLayout {
-                    Label { text: "只读监视器"; font-size: 13px; }
-                    Sub { text: "本机  ·  Windows x64"; }
-                }
+                Nav { label: "环境"; glyph: "\u{E71D}"; current: root.page == 0; chosen => { root.page = 0; } }
+                Nav { label: "概览"; glyph: "\u{E9D9}"; current: root.page == 1; chosen => { root.page = 1; } }
+                Nav { label: "MCP"; glyph: "\u{E703}"; current: root.page == 2; chosen => { root.page = 2; } }
+                Nav { label: "日志"; glyph: "\u{E81C}"; current: root.page == 3; chosen => { root.page = 3; } }
+                Rectangle { vertical-stretch: 1; }
+                Symbol { height: 24px; text: "\u{E72E}"; color: #a8bfd8; }
+                Sub { text: "只读"; height: 20px; horizontal-alignment: center; color: #a8bfd8; }
+                Rectangle { height: 4px; }
             }
         }
         Rectangle {
             background: #f8fafc;
             Rectangle { x: 0; width: 1px; background: #e1e7ef; }
             VerticalLayout {
-                padding-left: 26px; padding-right: 26px; padding-top: 22px; spacing: 16px;
+                padding-left: 16px; padding-right: 16px; padding-top: 12px; spacing: 8px;
                 HorizontalLayout {
-                    height: 44px; spacing: 12px;
-                    Label { text: ["浏览器环境","运行概览","MCP 连接","操作日志"][root.page]; font-weight: 700; font-size: 25px; horizontal-stretch: 1; }
+                    height: 36px; spacing: 10px;
+                    Label { text: ["浏览器环境","运行概览","MCP 连接","操作日志"][root.page]; font-weight: 700; font-size: 20px; horizontal-stretch: 1; }
                     if root.page == 0: LineEdit {
-                        width: 275px; height: 35px; placeholder-text: "搜索名称、编号、分组或代理";
+                        width: 228px; height: 32px; placeholder-text: "搜索名称、编号或 IP";
                         text <=> root.search;
                         edited(text) => { root.apply-filter(); }
                     }
                     Action { glyph: "\u{E72C}"; accessible-label: "刷新"; activate => { root.refresh(); } }
                 }
                 if root.message != "": Card {
-                    height: 46px;
+                    height: 34px;
                     Label { x: 12px; width: parent.width - 24px; text: root.message; color: #985b07; }
                 }
                 if root.page == 0: VerticalLayout {
-                    spacing: 12px;
+                    spacing: 8px;
                     HorizontalLayout {
-                        height: 40px; spacing: 22px;
+                        height: 32px; spacing: 18px;
                         for tab[i] in ["全部  " + root.total,"运行中  " + root.running,"未运行  " + (root.total - root.running)]: Filter {
                             label: tab; selected: root.filter == i;
                             choose => { root.filter = i; root.apply-filter(); }
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        Sub { text: "匹配 " + root.profiles.length + " 个环境"; }
+                        Sub { text: root.search == "" ? "并发  " + root.running + " / " + root.limit : "匹配 " + root.profiles.length + " 个环境"; }
                     }
                     Card {
                         vertical-stretch: 1;
@@ -317,7 +315,7 @@ export component Monitor inherits Window {
                             padding: 1px;
                             ProfileLine { header: true; }
                             if root.profiles.length == 0: VerticalLayout {
-                                alignment: center; spacing: 12px;
+                                alignment: center; spacing: 8px;
                                 Symbol { text: "\u{E721}"; font-size: 26px; color: #809ab3; }
                                 Label { text: root.ready ? "没有匹配的环境" : "准备中"; horizontal-alignment: center; }
                                 if root.ready: Sub { text: "更换关键词或切换到全部环境"; horizontal-alignment: center; }
@@ -334,39 +332,46 @@ export component Monitor inherits Window {
                             }
                         }
                     }
-                    if root.profiles.length > 0: Card {
-                        height: 213px;
-                        VerticalLayout {
-                            padding: 17px; spacing: 9px;
-                            HorizontalLayout {
-                                height: 34px; spacing: 10px;
-                                Label { text: root.current.label; font-weight: 600; font-size: 17px; }
-                                Sub { text: "ID  " + root.current.key; }
-                                Rectangle { horizontal-stretch: 1; }
-                                if root.current.pending: Sub { text: "配置待重启生效"; color: #925300; }
-                                Action { label: "复制编号"; glyph: "\u{E8C8}"; activate => { root.copy(root.current.key); } }
-                                Action { label: "全部详情"; glyph: "\u{E946}"; accent: true; activate => { root.inspect(root.current.label,root.current.details); } }
+                    if root.profiles.length > 0: HorizontalLayout {
+                        height: 150px; spacing: 10px;
+                        Card {
+                            min-width: 0px; preferred-width: 1px; horizontal-stretch: 1;
+                            VerticalLayout {
+                                padding: 12px; spacing: 3px;
+                                HorizontalLayout {
+                                    height: 25px; spacing: 7px;
+                                    Symbol { text: "\u{E977}"; color: #1464cd; }
+                                    Label { text: "指纹与设备"; font-weight: 600; horizontal-stretch: 1; }
+                                    Sub { text: root.current.pending ? "待重启" : "ID " + root.current.key; }
+                                }
+                                Pair { caption: "指纹种子"; value: root.current.seed; }
+                                Pair { caption: "系统平台"; value: root.current.platform; }
+                                Pair { caption: "视口与缩放"; value: root.current.viewport; }
+                                Pair { caption: "内核版本"; value: root.current.kernel; }
                             }
-                            HorizontalLayout {
-                                spacing: 16px;
-                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "指纹种子"; value: root.current.seed; }
-                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "平台"; value: root.current.platform; }
-                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "语言 / 时区"; value: root.current.language; }
+                        }
+                        Card {
+                            min-width: 0px; preferred-width: 1px; horizontal-stretch: 1;
+                            VerticalLayout {
+                                padding: 12px; spacing: 3px;
+                                HorizontalLayout {
+                                    height: 25px; spacing: 7px;
+                                    Symbol { text: "\u{E774}"; color: #008676; }
+                                    Label { text: "网络与地区"; font-weight: 600; horizontal-stretch: 1; }
+                                    Sub { text: root.current.checked; }
+                                }
+                                Pair { caption: "出口 IP"; value: root.current.address; }
+                                Pair { caption: "代理"; value: root.current.proxy; }
+                                Pair { caption: "语言与时区"; value: root.current.language; }
+                                Pair { caption: "自动检测"; value: root.current.network; }
                             }
-                            HorizontalLayout {
-                                spacing: 16px;
-                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "内核版本"; value: root.current.kernel; }
-                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "视口 / 缩放"; value: root.current.viewport; }
-                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "代理"; value: root.current.proxy; }
-                            }
-                            Sub { text: "出口检测   " + root.current.network + "     " + root.current.checked; height: 20px; }
                         }
                     }
                 }
                 if root.page == 1: VerticalLayout {
                     spacing: 16px;
                     HorizontalLayout {
-                        spacing: 12px;
+                        spacing: 8px;
                         Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "活动实例"; glyph: "\u{E71D}"; value: root.running + " / " + root.limit; }
                         Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "CPU"; glyph: "\u{E9D9}"; value: root.cpu; }
                         Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "内存工作集"; glyph: "\u{E950}"; value: root.memory; }
@@ -375,9 +380,9 @@ export component Monitor inherits Window {
                     Records { rows: root.processes; heading: "本机进程"; empty: "暂无活动进程"; }
                 }
                 if root.page == 2: VerticalLayout {
-                    spacing: 12px;
+                    spacing: 8px;
                     Card {
-                        height: 205px;
+                        height: 162px;
                         VerticalLayout {
                             padding: 14px; spacing: 8px;
                             HorizontalLayout {
@@ -391,8 +396,8 @@ export component Monitor inherits Window {
                         }
                     }
                     VerticalLayout {
-                        spacing: 12px;
-                        Records { height: 114px; rows: root.clients; heading: "已连接客户端"; empty: "等待 MCP 客户端连接"; }
+                        spacing: 8px;
+                        Records { height: 88px; rows: root.clients; heading: "已连接客户端"; empty: "等待 MCP 客户端连接"; }
                         Records { rows: root.stats; heading: "工具调用与最近活动"; empty: "暂无调用"; }
                     }
                 }
@@ -401,11 +406,11 @@ export component Monitor inherits Window {
                     view(title, data) => { root.inspect(title,data); }
                 }
                 HorizontalLayout {
-                    height: 38px; spacing: 9px;
+                    height: 27px; spacing: 8px;
                     Rectangle { width: 8px; Dot { on: root.connected > 0; } }
                     Sub { text: root.connected > 0 ? "MCP 已连接  ·  " + root.connected : "MCP 未连接"; }
                     Rectangle { horizontal-stretch: 1; }
-                    Sub { text: "Fingerprint Chromium  " + root.kernel; }
+                    Sub { text: "CPU  " + root.cpu + "    ·    " + root.memory; }
                     Rectangle { width: 1px; Rectangle { height: 14px; background: #ccd6e0; } }
                     Sub { text: root.updated; }
                 }

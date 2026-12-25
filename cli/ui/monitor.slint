@@ -1,5 +1,7 @@
 import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
+export struct Fact { caption: string, content: string, section: bool }
 export struct Profile {
+    facts: [Fact],
     address: string, region: string, network: string, checked: string,
     key: string, label: string, subtitle: string, group-name: string, running: bool,
     pending: bool, primary: bool, mode: string, proxy: string, recent: string,
@@ -246,6 +248,7 @@ export component Monitor inherits Window {
     in-out property <bool> alternate;
     in-out property <string> dialog-title;
     in-out property <string> dialog-body;
+    in-out property <[Fact]> facts;
     in-out property <string> toast;
     private property <Profile> current: profiles[selection];
     callback copy(string);
@@ -331,7 +334,7 @@ export component Monitor inherits Window {
                                         item: profile; selected: root.selection == i;
                                         select-row => { root.selection = i; }
                                         copy-id => { root.copy(profile.key); }
-                                        inspect => { root.selection = i; root.inspect(profile.label + "   /   " + profile.key,profile.details); }
+                                        inspect => { root.selection = i; root.facts = profile.facts; root.inspect(profile.label + "   /   " + profile.key,profile.details); }
                                     }
                                 }
                             }
@@ -408,7 +411,7 @@ export component Monitor inherits Window {
                 }
                 if root.page == 3: Records {
                     rows: root.logs; heading: "最近 50 条操作"; empty: "暂无操作记录";
-                    view(title, data) => { root.inspect(title,data); }
+                    view(title, data) => { root.facts = []; root.inspect(title,data); }
                 }
                 HorizontalLayout {
                     height: 27px; spacing: 8px;
@@ -426,15 +429,27 @@ export component Monitor inherits Window {
         background: #440e2036;
         TouchArea { clicked => { root.dialog-title = ""; } }
         Card {
-            width: min(680px, root.width - 96px); height: root.height - 110px;
+            width: min(680px, root.width - 64px); height: root.height - 44px;
             TouchArea {}
             VerticalLayout {
-                padding: 22px; spacing: 16px;
+                padding: 16px; spacing: 12px;
                 HorizontalLayout {
                     Label { text: root.dialog-title; font-weight: 600; font-size: 19px; horizontal-stretch: 1; }
                     Action { glyph: "\u{E711}"; accessible-label: "关闭"; activate => { root.dialog-title = ""; } }
                 }
-                TextEdit { read-only: true; text: root.dialog-body; font-size: 15px; wrap: word-wrap; }
+                if root.facts.length > 0: ScrollView {
+                    VerticalLayout {
+                        for item in root.facts: Rectangle {
+                            background: item.section ? #edf4ff : white;
+                            height: item.section ? 34px : max(33px, content.preferred-height + 12px);
+                            Rectangle { y: parent.height - 1px; height: 1px; background: #ecf0f4; }
+                            Label { x: 12px; width: 135px; text: item.caption; font-size: 13px;
+                                color: item.section ? #175bb2 : #586b7f; font-weight: item.section ? 600 : 400; }
+                            content := Text { x: 150px; width: parent.width - 164px; wrap: word-wrap; vertical-alignment: center; text: item.content; color: #16293e; font-size: 13px; }
+                        }
+                    }
+                }
+                if root.facts.length == 0: TextEdit { read-only: true; text: root.dialog-body; font-size: 15px; wrap: word-wrap; }
                 HorizontalLayout {
                     alignment: end; spacing: 10px;
                     Action { label: "复制详情"; glyph: "\u{E8C8}"; activate => { root.copy(root.dialog-body); } }

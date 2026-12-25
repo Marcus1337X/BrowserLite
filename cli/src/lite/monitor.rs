@@ -64,7 +64,44 @@ fn profile(e: &Value) -> Profile {
         field(net, "language", "自动"),
         field(net, "timezone", "自动")
     );
-    let details=format!("环境编号    {key}\n分组    {}\n标签    {}\n备注    {}\n\n网络与地区\n代理    {proxy}\n出口 IP    {ip}  {location}\n自动语言 / 时区    {language}\n检测时间    {}\n检测服务    {}\n检测结果    {}\n\n浏览器与指纹\n内核    {kernel}\n模式    {mode}\n种子    {seed}\n平台    {platform}\n品牌    {} {}\n逻辑处理器    {}\n视口 / 缩放    {viewport}\n\n配置原文\n{}",field(c,"group","未分组"),field(c,"tags","无"),field(c,"notes","无"),field(net,"checked","—"),field(net,"provider","ipwho.is"),field(net,"status","启动后自动检测"),field(c,"brand","跟随内核"),field(c,"brandVersion",""),field(c,"cores","跟随内核"),serde_json::to_string_pretty(c).unwrap_or_default());
+    let observed=&net["observed"];
+    let mut facts=Vec::new();
+    let mut details=String::new();
+    let mut add=|caption:&str,content:&str|{
+        let section=content.is_empty();
+        details.push_str(&if section {format!("\n{caption}\n")}else{format!("{caption}    {content}\n")});
+        facts.push(Fact{caption:caption.into(),content:content.into(),section});
+    };
+    add("环境配置","");
+    add("编号",&key);
+    add("分组",&field(c,"group","未分组"));
+    add("标签",&field(c,"tags","无"));
+    add("备注",&field(c,"notes","无"));
+    add("指纹模式",mode);
+    add("指纹种子",&seed);
+    add("内核版本",&kernel);
+    add("系统与版本",platform.trim());
+    add("浏览器品牌",&field(c,"brand","Chromium"));
+    add("品牌版本",&field(c,"brandVersion","跟随内核"));
+    add("逻辑处理器",&field(c,"cores","跟随内核"));
+    add("视口与缩放",&viewport);
+    add("网络与地区","");
+    add("代理",&proxy);
+    add("出口 IP",&ip);
+    add("地区",&field(net,"region","尚未检测"));
+    add("语言与时区",&language);
+    add("检测时间",&field(net,"checked","—"));
+    add("检测服务",&field(net,"provider","ipwho.is"));
+    add("检测结果",&field(net,"status","启动后自动检测"));
+    add("上次页面实测","");
+    add("采集时间",&field(net,"observedAt","打开页面后采集"));
+    for (caption,k) in [
+        ("用户代理 UA","userAgent"),("品牌与版本","brand"),("系统","system"),("系统版本","platformVersion"),
+        ("平台标识","platform"),("架构","architecture"),("位数","bits"),("设备型号","model"),("移动设备","mobile"),
+        ("逻辑处理器","cores"),("设备内存 (GiB)","memory"),("触控点","touch"),
+        ("屏幕分辨率","screen"),("可用分辨率","available"),("页面视口","viewport"),("设备像素比","scale"),("色深 (bit)","color"),
+        ("首选语言","language"),("语言列表","languages"),("时区","timezone"),("WebRTC 接口","rtc"),("Cookie","cookies"),("禁止追踪","dnt")
+    ]{add(caption,&field(observed,k,if observed.is_null(){"待采集"}else{"未提供"}));}
     Profile {
         key: key.into(),
         label: field(c, "name", "未命名").into(),
@@ -81,6 +118,7 @@ fn profile(e: &Value) -> Profile {
         platform: platform.into(),
         language: language.into(),
         viewport: viewport.into(),
+        facts:model(facts),
         details: details.into(),
         address: ip.into(),
         region: location.into(),

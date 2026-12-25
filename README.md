@@ -4,7 +4,7 @@ Windows x64 无头浏览器与 MCP 服务。功能目标见 [开发计划](Brows
 
 ## 使用
 
-将发布包解压到可写目录。双击 BrowserLite.exe 打开只读监视器，需要系统 Windows PowerShell 和 Windows Forms。客户端使用同一 EXE 加 `--mcp`，关闭监视器不关闭 MCP。运行数据位于 EXE 旁的 data 目录，操作日志和配置以明文保存，请勿公开该目录。
+将发布包解压到可写目录。双击 BrowserLite.exe 打开只读监视器，采用 Rust 和 Slint 绘制界面，支持环境筛选、复制编号、配置详情、运行概览、客户端配置和操作日志。客户端使用同一 EXE 加 `--mcp`，关闭监视器不关闭 MCP。运行数据位于 EXE 旁的 data 目录，操作日志和配置以明文保存，请勿公开该目录。
 
 将 mcp.json 中的路径替换为实际绝对路径。Codex 配置示例
 

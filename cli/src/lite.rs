@@ -35,7 +35,7 @@ fn db(dir: &Path) -> Result<Connection> {
 pub fn schema() -> Value {
     json!({"name":"browserlite","description":"Manage persistent environments. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
  "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
- "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,language,timezone,width,height,scale,proxy"},
+ "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,language,timezone,width,height,scale,proxy"},
  "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
 }
 fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>> {
@@ -247,4 +247,6 @@ pub mod capture;
 pub mod debug;
 mod events;
 mod runtime;
+mod monitor;
+pub use monitor::gui;
 pub use runtime::*;

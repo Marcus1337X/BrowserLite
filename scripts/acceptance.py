@@ -297,7 +297,7 @@ def browser():
             user.GetWindowTextW(hwnd,title,256)
             pid=wintypes.DWORD()
             user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
-            if "BrowserLite" in title.value and "就绪" in title.value and pid.value in [x.pid for x in psutil.Process(window.pid).children(recursive=True)]:
+            if "BrowserLite" in title.value and "就绪" in title.value and pid.value == window.pid:
                 handles.append(hwnd)
             return True
         window=subprocess.Popen([exe],creationflags=subprocess.CREATE_NEW_CONSOLE)

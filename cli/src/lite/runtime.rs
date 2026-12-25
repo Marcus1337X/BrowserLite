@@ -1,5 +1,4 @@
 use super::*;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use std::cell::RefCell;
 
 thread_local! {static OPTIONS:RefCell<Vec<(String,String)>>=const{RefCell::new(Vec::new())};}
@@ -305,32 +304,20 @@ pub fn status() -> Result<Value> {
     clients
         .retain(|v| crate::connection::is_pid_alive(v["pid"].as_u64().unwrap_or_default() as u32));
     v["clients"] = json!(clients);
+    let mut recent = c.prepare("SELECT id,max(at) FROM log WHERE id IS NOT NULL AND tool!='browserlite' GROUP BY id")?;
+    let times=recent.query_map([], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<std::collections::HashMap<_,_>>>()?;
+    for e in v["environments"].as_array_mut().unwrap() {
+        if let Some(at) = e["id"].as_i64().and_then(|id| times.get(&id)) {
+            e["last"]=json!(at);
+        }
+        if e["owner"].as_u64().is_some_and(|pid| !crate::connection::is_pid_alive(pid as u32)) {
+            e["owner"]=Value::Null;
+        }
+    }
     v["log"]=json!(rows(&c,"SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'result',json(result)) FROM log ORDER BY seq DESC LIMIT 50")?);
     v["stats"] = json!(rows(
         &c,
         "SELECT json_object('tool',tool,'count',count(*),'last',max(at)) FROM log GROUP BY tool"
     )?);
     Ok(v)
-}
-pub fn gui() -> Result<()> {
-    let bytes: Vec<_> = include_str!("gui.ps1")
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    let status = Command::new(
-        PathBuf::from(env::var_os("SystemRoot").ok_or("Windows required")?)
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe"),
-    )
-    .env("BROWSERLITE_EXE", env::current_exe()?)
-    .args([
-        "-NoProfile",
-        "-STA",
-        "-EncodedCommand",
-        &STANDARD.encode(bytes),
-    ])
-    .status()?;
-    if !status.success() {
-        return Err("GUI failed".into());
-    }
-    Ok(())
 }

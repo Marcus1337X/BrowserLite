@@ -17,9 +17,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_codex("[mcp_servers.BrowserLite]\ncommand = 'C:\\Tools\\BrowserLite.exe'\nargs = ['--mcp']".into());
     let profiles = ["默认环境", "页面兼容性测试", "资料检索", "开发调试"].iter().enumerate().map(|(i,label)| Profile {
         key: (120785+i).to_string().into(), label: (*label).into(), subtitle: format!("ID  {}   ·   {}",120785+i,["个人","测试","工作","测试"][i]).into(),
-        primary: i==0, running:i==0, proxy:if i==1 {"127.0.0.1:8080"} else {"直连"}.into(),
+        address:"203.0.113.20".into(),region:"新加坡".into(),network:"自动匹配成功".into(),checked:"12-25 16:28".into(),primary: i==0, running:i==0, proxy:if i==1 {"127.0.0.1:8080"} else {"直连"}.into(),
         mode: ["随机指纹","自定义","默认","随机指纹"][i].into(), seed:"1037915489".into(), kernel:"150.0.7871.186".into(),
-        platform:"Windows 11".into(), viewport:"1440 × 900  /  100%".into(), language:"zh-CN  /  Asia/Shanghai".into(),
+        platform:"Windows 11".into(), viewport:"1440 × 900  /  100%".into(), language:"en-SG  /  Asia/Singapore".into(),
         recent:["12-25 16:28","12-25 09:52","12-23 18:06","尚未使用"][i].into(), ..Default::default()
     }).collect::<Vec<_>>();
     ui.set_profiles(ModelRc::new(VecModel::from(profiles)));

@@ -1,5 +1,6 @@
 import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
 export struct Profile {
+    address: string, region: string, network: string, checked: string,
     key: string, label: string, subtitle: string, group-name: string, running: bool,
     pending: bool, primary: bool, mode: string, proxy: string, recent: string,
     kernel: string, seed: string, platform: string, language: string, viewport: string, details: string,
@@ -153,10 +154,11 @@ component ProfileLine inherits Rectangle {
             if !root.header: Label { text: root.item.mode; font-size: 13px; }
             if !root.header: Sub { text: root.item.kernel; }
         }
-        Rectangle {
-            min-width: 90px; horizontal-stretch: 2;
-            if root.header: Sub { text: "代理"; }
-            if !root.header: Label { text: root.item.proxy; font-size: 13px; }
+        VerticalLayout {
+            min-width: 107px; horizontal-stretch: 2; alignment: center; spacing: 3px;
+            if root.header: Sub { text: "出口 IP / 地区"; }
+            if !root.header: Label { text: root.item.address; font-size: 13px; }
+            if !root.header: Sub { text: root.item.region == "" ? root.item.proxy : root.item.region; }
         }
         Rectangle {
             width: 105px;
@@ -332,7 +334,7 @@ export component Monitor inherits Window {
                         }
                     }
                     if root.profiles.length > 0: Card {
-                        height: 183px;
+                        height: 213px;
                         VerticalLayout {
                             padding: 17px; spacing: 9px;
                             HorizontalLayout {
@@ -356,6 +358,7 @@ export component Monitor inherits Window {
                                 Field { label: "视口 / 缩放"; value: root.current.viewport; }
                                 Field { label: "代理"; value: root.current.proxy; }
                             }
+                            Sub { text: "出口检测   " + root.current.network + "     " + root.current.checked; height: 20px; }
                         }
                     }
                 }

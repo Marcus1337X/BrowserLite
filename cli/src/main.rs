@@ -1985,6 +1985,11 @@ fn main() {
         && std::env::var_os("AGENT_BROWSER_DAEMON").is_none()
         && std::env::var_os("AGENT_BROWSER_DASHBOARD").is_none()
     {
+        #[cfg(windows)]
+        if std::env::args_os().len() == 1 {
+            // Detach the console created by Explorer, never affect MCP stdio.
+            unsafe { windows_sys::Win32::System::Console::FreeConsole(); }
+        }
         if let Err(e) = lite::gui() {
             eprintln!("{e}");
         }

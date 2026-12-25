@@ -192,6 +192,39 @@ def event(method):
     return eventually(lambda:app("timeline",config={"event":method})["entries"])
 
 
+def memory(label, window=None):
+    # Include GUI PowerShell descendants as well as detached browser processes.
+    samples=[]
+    for _ in range(6):
+        time.sleep(.5)
+        groups={"monitor":{}, "service":{}}
+        if window:
+            root=psutil.Process(window.pid)
+            groups["monitor"]={p.pid:p for p in [root]+root.children(recursive=True)}
+        groups["service"]={p.pid:p for p in tracked() if p.pid not in groups["monitor"]}
+        groups["combined"]=groups["monitor"] | groups["service"]
+        metrics={}
+        for pid,p in groups["combined"].items():
+            try:
+                rss=p.memory_info().rss
+                try:
+                    private=(p.memory_footprint() if hasattr(p,"memory_footprint") else p.memory_full_info()).uss
+                except (AttributeError,psutil.AccessDenied,NotImplementedError):
+                    private=None
+                metrics[pid]=(rss,private)
+            except psutil.NoSuchProcess:
+                continue
+        row={}
+        for name,processes in groups.items():
+            values=[metrics[pid] for pid in processes if pid in metrics]
+            if values:
+                row[name]={"count":len(values),"rssMiB":round(sum(v[0] for v in values)/MiB,2),
+                    "ussMiB":round(sum(v[1] for v in values)/MiB,2) if all(v[1] is not None for v in values) else None}
+        samples.append(row)
+    print("Memory",label,json.dumps(samples[-1]))
+    return samples
+
+
 def browser():
     def provision():
         s=app("list")
@@ -231,6 +264,7 @@ def browser():
             raise AssertionError("bundled kernel removed")
     check("environment lifecycle, default settings and kernel protection",settings)
 
+    check("memory MCP idle",lambda:memory("idle"))
     app("task_start",name="browser")
     app("record_start")
     web("open",url=base+"/redirect")
@@ -256,9 +290,11 @@ def browser():
                 user.EnumWindows(inspect,0)
                 return handles
             eventually(visible,35)
+            samples=memory("monitor + MCP + page",window)
             user.PostMessageW(wintypes.HWND(handles[0]),0x10,0,0)
             assert window.wait(timeout=15)==0
             assert js("document.title")=="BrowserLite"
+            return {"withMonitor":samples,"withoutMonitor":memory("MCP + page")}
         finally:
             if window.poll() is None:
                 for child in psutil.Process(window.pid).children(recursive=True):

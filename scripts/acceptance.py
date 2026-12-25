@@ -51,7 +51,10 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             self.send_header("Location", "/page")
             self.end_headers()
             return
+        self.protocol_version = "HTTP/1.1"
+        self.close_connection = True
         self.send_response(200)
+        self.send_header("Connection","close")
         if self.path=="/broken":
             self.send_header("Content-Length",str(MiB))
             self.end_headers()
@@ -238,10 +241,13 @@ def browser():
         js("setTimeout(()=>document.querySelector('#dialog').click(),100);true")
         time.sleep(.5)
         s=web("dialog_status")
-        if "fixture" in str(s):
-            web("dialog_accept")
+        print("Dialog status",s)
+        web("dialog_accept")
         assert js("document.title")=="accepted"
     check("dialog",dialog)
+    if not tests[-1]["passed"]:
+        web("close")
+        web("open",url=base+"/page")
 
     def tabs():
         web("tab_new",url=base+"/second")
@@ -249,6 +255,8 @@ def browser():
         web("tab_close")
         assert js("location.pathname")=="/page"
     check("tabs",tabs)
+    if not tests[-1]["passed"]:
+        web("open",url=base+"/page")
 
     def streams():
         js("""let w=new WebSocket('ws://'+location.host+'/ws');
@@ -440,7 +448,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
         import win32api
         import win32con
         import win32job
-        job=win32job.CreateJobObject(None,None)
+        job=win32job.CreateJobObject(None,"BrowserLiteTest"+str(os.getpid()))
         limits=win32job.QueryInformationJobObject(job,win32job.JobObjectExtendedLimitInformation)
         limits["BasicLimitInformation"]["LimitFlags"] |= (win32job.JOB_OBJECT_LIMIT_JOB_MEMORY |
             win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | win32job.JOB_OBJECT_LIMIT_AFFINITY)

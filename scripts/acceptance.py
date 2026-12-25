@@ -203,6 +203,14 @@ def memory(label, window=None):
             groups["monitor"]={p.pid:p for p in [root]+root.children(recursive=True)}
         groups["service"]={p.pid:p for p in tracked() if p.pid not in groups["monitor"]}
         groups["combined"]=groups["monitor"] | groups["service"]
+        groups["rust"]={}
+        groups["chromium"]={}
+        for pid,p in groups["service"].items():
+            try:
+                kind="rust" if Path(p.exe())==exe else "chromium"
+                groups[kind][pid]=p
+            except psutil.NoSuchProcess:
+                continue
         metrics={}
         for pid,p in groups["combined"].items():
             try:

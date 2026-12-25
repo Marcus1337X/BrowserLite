@@ -630,6 +630,49 @@ def recovery():
     return recovered
 
 
+def interoperability():
+    from haralyzer import HarParser
+    import shutil
+    app("list")
+    # Reuse the verified archive under a test-only alias; no second download.
+    archive=exe.parent/"copy.zip"
+    alias="150.0.7871.186.1"
+    with exe.open("rb") as source, archive.open("wb") as output:
+        source.seek(-193743241,2)
+        shutil.copyfileobj(source,output)
+    try:
+        with archive.open("rb") as source:
+            assert hashlib.file_digest(source,"sha256").hexdigest()=="4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03"
+        assert alias in app("kernel_import",path=str(archive),version=alias)["kernels"]
+    finally:
+        archive.unlink()
+    original=app("export")
+    app("edit",config={"kernel":alias})
+    web("open",url="about:blank")
+    try:
+        assert any(alias in Path(p.exe()).parts for p in tracked())
+        app("edit",config={"kernel":original["kernel"]})
+        assert app("list")["environments"][0]["pendingRestart"]
+        app("restart",url="about:blank")
+        assert not app("list")["environments"][0]["pendingRestart"]
+        assert any(original["kernel"] in Path(p.exe()).parts for p in tracked())
+        target=exe.parent/"verification.har"
+        web("network_har_start")
+        url=base+"/page?check=123"
+        web("open",url=url)
+        assert js("document.title")=="BrowserLite"
+        web("network_har_stop",path=str(target))
+        parsed=HarParser(json.loads(target.read_text(encoding="utf8")))
+        entry=next(x for x in parsed.har_data["entries"] if x["request"]["url"]==url)
+        assert entry["request"]["method"]=="GET" and entry["response"]["status"]==200
+        assert {"name":"check","value":"123"} in entry["request"]["queryString"]
+        assert any(h["name"].lower()=="content-type" and "text/html" in h["value"] for h in entry["response"]["headers"])
+    finally:
+        web("close")
+    assert alias not in app("kernel_remove",version=alias)["kernels"]
+    return {"har":parsed.har_data["version"],"kernel":original["kernel"]}
+
+
 def sustained():
     # Observe the real default timeout without sending new browser commands.
     assert app("list")["settings"]["idleMs"]==300000
@@ -715,6 +758,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
             transfer()
         elif suite=="recovery":
             check("forced termination, partial data and environment recovery",recovery)
+        elif suite=="interop":
+            check("kernel import, switch, restart, removal and external HAR parsing",interoperability)
         elif suite=="sustained":
             check("60 navigations and default five-minute idle release",sustained)
         elif suite=="cycles":

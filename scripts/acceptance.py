@@ -56,6 +56,10 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
         self.send_response(200)
         self.send_header("Connection","close")
+        if self.path=="/accepted-language":
+            self.end_headers()
+            self.wfile.write(self.headers.get("Accept-Language","").encode())
+            return
         if self.path=="/exit-test":
             self.send_header("Content-Type","application/json")
             self.end_headers()
@@ -294,11 +298,16 @@ def browser():
         result=app("network_test")
         assert result["network"]["ip"]=="203.0.113.8",result
         assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"},result
-        try:
-            app("edit",config={"language":"fr"})
-        except RuntimeError:
-            return result
-        raise AssertionError("manual override was accepted")
+        actual=js("fetch('/accepted-language').then(r=>r.text())")
+        assert actual.split(",")[0]=="ja-JP",actual
+        for key,value in (("language","fr"),("timezone","Europe/Paris"),("locale","fr-FR")):
+            try:
+                app("edit",config={key:value})
+            except RuntimeError as error:
+                assert "不支持手动指定" in str(error)
+            else:
+                raise AssertionError("manual override was accepted")
+        return result
     check("automatic browser locale, time zone and network API",regional)
 
     def gui():
@@ -334,6 +343,28 @@ def browser():
                 window.terminate()
     check("GUI closes independently from MCP",gui)
 
+    def failed_lookup():
+        app("task_stop")
+        app("record_stop")
+        web("close")
+        previous=Fixture.do_GET
+        def invalid(handler):
+            if handler.path=="/exit-test":
+                handler.send_error(503)
+                return
+            previous(handler)
+        Fixture.do_GET=invalid
+        try:
+            web("open",url=base+"/page")
+            report=app("network_test")["network"]
+            assert "失败" in report["status"] and "ip" not in report,report
+            assert js("document.title")=="BrowserLite"
+        finally:
+            Fixture.do_GET=previous
+            web("close")
+        return report
+
+
     def forms():
         web("wait_for_selector",selector="#dynamic")
         web("fill",selector="#dynamic",text="你好 BrowserLite")
@@ -365,6 +396,7 @@ def browser():
     def tabs():
         web("tab_new",url=base+"/second")
         assert len(str(web("tab_list")))>10
+        assert app("network_test")["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"}
         web("tab_close")
         assert js("location.pathname")=="/page"
     check("tabs",tabs)
@@ -535,6 +567,7 @@ def browser():
             if app("list")["environments"][0]["owner"]:
                 web("close")
     check("active task blocks idle shutdown until released",idle)
+    check("failed lookup drops previous region and still allows browsing",failed_lookup)
 
 def tracked():
     result=[]

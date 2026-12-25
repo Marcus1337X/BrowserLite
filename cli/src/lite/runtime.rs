@@ -146,8 +146,11 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     Ok(result)
 }
 fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
-    static READY:std::sync::OnceLock<()>=std::sync::OnceLock::new();
-    if READY.get().is_none(){bundle::prepare()?;let _=READY.set(());}
+    static READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    if READY.get().is_none() {
+        bundle::prepare()?;
+        let _ = READY.set(());
+    }
     let mut c = db(&root())?;
     if p["name"] == "browserlite" && p["arguments"]["action"] == "replay" {
         let mut out = vec![];

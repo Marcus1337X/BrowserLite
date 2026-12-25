@@ -24,7 +24,9 @@ fn parse(data: &Value) -> Outcome<Value> {
         .parse::<std::net::IpAddr>()
         .map_err(|_| "未取得有效出口 IP")?;
     let country = string("country_code").to_ascii_uppercase();
-    let zone = data["timezone"]["id"].as_str().unwrap_or_else(||string("timezone"));
+    let zone = data["timezone"]["id"]
+        .as_str()
+        .unwrap_or_else(|| string("timezone"));
     if country.len() != 2
         || !country.bytes().all(|c| c.is_ascii_uppercase())
         || zone.is_empty()
@@ -36,9 +38,15 @@ fn parse(data: &Value) -> Outcome<Value> {
         return Err("地区或时区无效".into());
     }
     let first = string("languages").split(',').next().unwrap_or("").trim();
-    let mut inferred = format!("und-{country}").parse::<icu_locale::LanguageIdentifier>().map_err(|_|"无效的国家代码")?;
+    let mut inferred = format!("und-{country}")
+        .parse::<icu_locale::LanguageIdentifier>()
+        .map_err(|_| "无效的国家代码")?;
     icu_locale::LocaleExpander::new_extended().maximize(&mut inferred);
-    let lang = if first.is_empty(){inferred.language.as_str()}else{first.split('-').next().unwrap_or("")};
+    let lang = if first.is_empty() {
+        inferred.language.as_str()
+    } else {
+        first.split('-').next().unwrap_or("")
+    };
     if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|c| c.is_ascii_alphabetic()) {
         return Err("缺少可用的地区语言".into());
     }
@@ -168,8 +176,8 @@ mod tests {
         assert_eq!(parse(&sample).unwrap()["language"], "en-CA");
         sample["languages"] = json!("fr");
         assert_eq!(parse(&sample).unwrap()["language"], "fr-CA");
-        let tokyo=json!({"ip":"203.0.113.8","country_code":"JP","timezone":{"id":"Asia/Tokyo"}});
-        assert_eq!(parse(&tokyo).unwrap()["language"],"ja-JP");
+        let tokyo = json!({"ip":"203.0.113.8","country_code":"JP","timezone":{"id":"Asia/Tokyo"}});
+        assert_eq!(parse(&tokyo).unwrap()["language"], "ja-JP");
         sample["timezone"] = json!("bad\nzone");
         assert!(parse(&sample).is_err());
     }

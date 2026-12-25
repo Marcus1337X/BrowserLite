@@ -375,13 +375,28 @@ def cycle():
     eventually(lambda:len([p for p in tracked() if p.pid!=proc.pid])==0,15)
     assert not any(e["owner"] for e in app("list")["environments"])
     disk=sum(p.stat().st_size for p in (exe.parent/"data").rglob("*") if p.is_file())
-    return {"startupSeconds":latency,"sumPeakWorkingSetMiB":working/MiB,"cpu":cpu,"diskBytes":disk}
+    peak=win32job.QueryInformationJobObject(job,win32job.JobObjectExtendedLimitInformation)["PeakJobMemoryUsed"]
+    return {"jobPeakMiB":peak/MiB,"startupSeconds":latency,"sumPeakWorkingSetMiB":working/MiB,"cpu":cpu,"diskBytes":disk}
 
 
 with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     base=f"http://127.0.0.1:{server.server_port}"
     proc=subprocess.Popen([exe,"--mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8")
+    if suite=="cycles":
+        import win32api
+        import win32con
+        import win32job
+        job=win32job.CreateJobObject(None,None)
+        limits=win32job.QueryInformationJobObject(job,win32job.JobObjectExtendedLimitInformation)
+        limits["BasicLimitInformation"]["LimitFlags"] |= (win32job.JOB_OBJECT_LIMIT_JOB_MEMORY |
+            win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | win32job.JOB_OBJECT_LIMIT_AFFINITY)
+        limits["BasicLimitInformation"]["Affinity"]=3
+        limits["JobMemoryLimit"]=4096*MiB
+        win32job.SetInformationJobObject(job,win32job.JobObjectExtendedLimitInformation,limits)
+        handle=win32api.OpenProcess(win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE,False,proc.pid)
+        win32job.AssignProcessToJobObject(job,handle)
+        print("Job CPU",psutil.Process(proc.pid).cpu_affinity(),"Memory limit",limits["JobMemoryLimit"])
     try:
         rpc("initialize",dict(protocolVersion="2025-06-18",capabilities={},clientInfo={"name":"acceptance","version":"1"}))
         if suite=="browser":

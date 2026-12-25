@@ -39,7 +39,7 @@ jobs:
           New-Item -ItemType Directory '独立 运行'
           Copy-Item dist/package/BrowserLite.exe '独立 运行/'
           Get-FileHash '独立 运行/BrowserLite.exe'
-          python -m pip install psutil --disable-pip-version-check
+          python -m pip install psutil pywin32 --disable-pip-version-check
       - name: Offline provisioning and browser scenarios
         env:
           PYTHONUTF8: '1'

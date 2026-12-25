@@ -27,3 +27,19 @@ args = ["--mcp"]
 在启动环境前设置 `config.capture=true`，已运行的环境需先关闭再启动。正文保存在 data/bodies，按环境读取。使用 `{"action":"bodies","url":"localhost","after":0}` 查询摘要，使用 `{"action":"body","seq":1,"offset":0,"limit":65536}` 获取 Base64 字节段，按 next 读取直到为空。仅当 complete 为 true 时才可视为已完成，核对 bytes 和 sha256。warning 表示累计字节数已达到 warningBytes。
 
 此实现依赖 CDP 提供的响应数据与上传字段。上传内容可能缺失，未确认长度或缺少字节时会报告不完整。大文件上传和下载尚未通过 300 MiB 端到端验收。
+
+## 工具和任务
+
+- `browserlite` 支持环境与内核管理、任务、流程和记录。工具参数中的 id 是六位数字。其他浏览器工具的 session 是六位字符串。不提供编号时使用默认环境。
+- `{"action":"restart","url":"about:blank"}` 关闭并重新打开环境。运行时编辑配置会标记 pendingRestart，待下次启动生效。regenerate 更换指纹种子，保留其他配置。更换内核时通过 kernel_import 导入受信 ZIP，再用 edit 设置 config.kernel。内置版本不可移除。
+- `{"action":"settings","config":{"maxSessions":1,"idleMs":300000,"pageSize":50,"previewBytes":65536,"warningBytes":268435456}}` 调整资源设置。其中并发上限和空闲时长在实例启动时传递给驱动。录制、调试或活动任务会阻止空闲关闭。
+- task_start 和 task_stop 标记任务范围。task_start 要求 name。使用 `{"action":"flow_save","name":"填写表单","steps":[3,4]}` 保存操作日志中的步骤，再用 `{"action":"replay","name":"填写表单"}` 执行。flows 列出已保存的流程。
+- record_start 开始记录，record_stop 停止接收新请求。对文件上传，须在启动浏览器前开始记录，以便内核初始化时安装 Blob 读取逻辑。已打开的环境请在开始记录后 restart。用 clear_records 清除已关闭环境的事件和正文。
+- timeline 支持 after 增量查询。config 可包含 task、session、tab、request、event、method、resource、status、regex、from、to。session 在此处是记录会话标识。时间使用 UTC ISO 8601 字符串。例 `{"action":"timeline","config":{"event":"Network.webSocketFrameReceived","task":"连接检查"}}`。SSE 事件名为 Network.eventSourceMessageReceived。events_export 用相同筛选条件导出 JSON。body_export 按 seq 导出原始文件，config.pretty 可将 JSON 格式化。HAR 使用 agent_browser_network_har_start 与 agent_browser_network_har_stop。
+- `browserlite_debug` 连接当前标签页，请先打开环境。method 可选值见 tools/list，params 为相应 DevTools 参数。先调用 Debugger.enable，再调用 Debugger.setBreakpointByUrl。通过 timeline 查询 Debugger.paused，使用 Debugger.getScriptSource、Debugger.stepOver 和 Debugger.resume，结束后调用 Debugger.disable。BrowserLite.schedule 可在页面异步执行 params.script，避免同步等待断点。
+- BrowserLite.fingerprint 返回当前页面观测值，包含平台、核心数、时区、视口、Canvas、音频、字体、ClientRects、GPU 和 WebRTC。内部派生算法不由应用推断，页面观测结果可能与启动配置不同。
+- DOM、CSS、Runtime、Storage、Emulation、Performance、Profiler、HeapProfiler、Security、Audits 通过相应 method 操作。HeapProfiler.takeHeapSnapshot 将结果写入 data/diagnostics。事件、截图、导出和诊断文件可能含敏感信息，请仅在授权页面使用。
+
+## 云端功能验收
+
+在 Windows x64 工作流成功后，使用 Windows functional acceptance 工作流。build 填成功运行的数字 ID，large 控制 300 MiB 样本，cycles 默认为 20。该工作流校验压缩包后只复制 EXE 到独立中文目录，使用本地回环测试服务器，结果写入 acceptance-results。测试仅使用合成数据，工作流不上传浏览器用户目录。

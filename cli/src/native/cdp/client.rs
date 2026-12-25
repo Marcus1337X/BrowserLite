@@ -1055,8 +1055,11 @@ impl CdpClient {
                         drop(taps);
                         // High-volume chunks go to the bounded recorder above. Keeping
                         // base64 data in the general event backlog duplicates whole bodies.
-                        if matches!(event.method.as_str(),"Network.dataReceived"|"HeapProfiler.addHeapSnapshotChunk"){
-                            if let Some(fields)=event.params.as_object_mut(){
+                        if matches!(
+                            event.method.as_str(),
+                            "Network.dataReceived" | "HeapProfiler.addHeapSnapshotChunk"
+                        ) {
+                            if let Some(fields) = event.params.as_object_mut() {
                                 fields.remove("data");
                                 fields.remove("chunk");
                             }

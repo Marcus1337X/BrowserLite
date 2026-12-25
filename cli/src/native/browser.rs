@@ -1681,8 +1681,14 @@ impl BrowserManager {
         self.client
             .send_command_no_params("Network.enable", Some(session_id))
             .await?;
-        if std::env::var_os("BROWSERLITE_CAPTURE").is_some(){
-            self.client.send_command("Page.addScriptToEvaluateOnNewDocument",Some(json!({"source":include_str!("../lite/blob.js")})),Some(session_id)).await?;
+        if std::env::var_os("BROWSERLITE_CAPTURE").is_some() {
+            self.client
+                .send_command(
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    Some(json!({"source":include_str!("../lite/blob.js")})),
+                    Some(session_id),
+                )
+                .await?;
         }
         let _ = webmcp::probe_page(
             self.client.as_ref(),

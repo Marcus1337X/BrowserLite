@@ -20,6 +20,12 @@ args = ["--mcp"]
 
 ## 只读环境监视器
 
+![BrowserLite 环境列表](docs/monitor/environments.png)
+
+[运行概览](docs/monitor/overview.png) · [MCP 连接](docs/monitor/clients.png) · [操作日志](docs/monitor/logs.png) · [小窗口](docs/monitor/compact.png)
+
+以上为 Windows 软件渲染器截图，使用合成数据。
+
 双击打开后默认显示环境列表。名称、六位编号、分组、标签、代理、出口 IP 和地区均可搜索。运行状态与默认标记相互独立。最近使用按浏览器操作日志显示本地时间。点选一行查看摘要，点击详情查看全部配置，复制按钮只复制当前行编号。新建和编辑仍由 MCP 执行。环境可选字段包括 `group`、`tags`（字符串数组）和 `notes`。
 
 运行概览按应用和内核目录归集进程。CPU 根据采样间隔计算，首次采样可能显示零，工作集相加包含共享页。磁盘统计约每分钟更新，其余数据约每五秒刷新。MCP 页面提供 Codex 和 Claude Code 的配置复制，日志页可查看最近 50 条操作和结果详情。界面与剪贴板内容可能包含代理、出口 IP 和其他敏感字段。

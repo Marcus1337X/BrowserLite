@@ -50,13 +50,14 @@ jobs:
       - shell: pwsh
         timeout-minutes: 15
         run: cargo test --locked --workspace 2>&1 | Tee-Object -FilePath tests.log
+      - run: cargo build --locked --release --bin BrowserLite --target x86_64-pc-windows-msvc
+      # Include optimized dependencies before saving the immutable cache.
       - uses: actions/cache/save@v4
         if: always() && !cancelled()
         continue-on-error: true
         with:
           path: target
           key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
-      - run: cargo build --locked --release --bin BrowserLite --target x86_64-pc-windows-msvc
       - shell: pwsh
         run: ./scripts/package.ps1
       - uses: actions/upload-artifact@v4

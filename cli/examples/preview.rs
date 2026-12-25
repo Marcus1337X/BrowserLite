@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_running(1);
     ui.set_limit(1);
     ui.set_connected(1);
-    ui.set_updated("更新于 16:28:03".into());
+    ui.set_updated("16:28:03".into());
     ui.set_cpu("2.8%".into());
     ui.set_memory("386 MiB".into());
     ui.set_disk("1.2 GiB".into());
@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             address: "203.0.113.20".into(),
             region: "新加坡".into(),
             network: "自动匹配成功".into(),
+            network_state: "已匹配".into(),
             checked: "12-25 16:28".into(),
             primary: i == 0,
             running: i == 0,

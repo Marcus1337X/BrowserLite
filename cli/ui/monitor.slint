@@ -2,12 +2,44 @@ import { ScrollView, LineEdit, TextEdit } from "std-widgets.slint";
 export struct Fact { caption: string, content: string, section: bool }
 export struct Profile {
     facts: [Fact],
-    address: string, region: string, network: string, checked: string,
+    address: string, region: string, network: string, network-state: string, checked: string,
     key: string, label: string, subtitle: string, group-name: string, running: bool,
     pending: bool, primary: bool, mode: string, proxy: string, recent: string,
     kernel: string, cores: string, platform: string, language: string, viewport: string, details: string,
 }
 export struct Entry { label: string, info: string, value: string, note: string, bad: bool, detail: string }
+global Help {
+    in-out property <string> message;
+    in-out property <length> left;
+    in-out property <length> top;
+}
+component HintArea inherits TouchArea {
+    in property <string> tip;
+    private property <bool> shown;
+    private property <bool> dismissed;
+    changed has-hover => {
+        if !self.has-hover {
+            self.dismissed = false;
+            if self.shown { Help.message = ""; self.shown = false; }
+        }
+    }
+    changed pressed => {
+        if self.pressed {
+            self.dismissed = true;
+            if self.shown { Help.message = ""; self.shown = false; }
+        }
+    }
+    Timer {
+        interval: 3s;
+        running: root.tip != "" && root.has-hover && !root.dismissed && !root.shown;
+        triggered => {
+            Help.left = root.absolute-position.x + root.mouse-x;
+            Help.top = root.absolute-position.y + root.mouse-y;
+            Help.message = root.tip;
+            root.shown = true;
+        }
+    }
+}
 component Label inherits Text {
     font-size: 13px;
     color: #1a1b1e;
@@ -38,6 +70,7 @@ component Action inherits Rectangle {
     height: 30px;
     width: label == "" ? 30px : 99px;
     in property <bool> quiet;
+    in property <string> tip;
     border-radius: 5px;
     border-width: quiet ? 0px : 1px;
     border-color: accent ? #0064a7 : #00000015;
@@ -53,7 +86,7 @@ component Action inherits Rectangle {
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.activate(); }
-    tap := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    tap := HintArea { tip: root.tip; mouse-cursor: pointer; clicked => { root.activate(); } }
 }
 component Nav inherits Rectangle {
     in property <string> label;
@@ -74,12 +107,16 @@ component Nav inherits Rectangle {
     accessible-action-default => { root.chosen(); }
     tap := TouchArea { clicked => { root.chosen(); } mouse-cursor: pointer; }
 }
-component Pair inherits HorizontalLayout {
+component Pair inherits Rectangle {
+    in property <string> tip;
     in property <string> caption;
     in property <string> value;
-    spacing: 6px;
-    Sub { width: 80px; text: root.caption; }
-    Label { text: root.value; font-size: 12px; horizontal-stretch: 1; }
+    HorizontalLayout {
+        spacing: 6px;
+        Sub { width: 80px; text: root.caption; }
+        Label { text: root.value; font-size: 12px; horizontal-stretch: 1; }
+    }
+    HintArea { tip: root.tip == "" ? root.value : root.tip; }
 }
 component Filter inherits Rectangle {
     in property <string> label;
@@ -95,14 +132,9 @@ component Dot inherits Rectangle {
     width: 8px; height: 8px; border-radius: 4px;
     background: on ? #168554 : #97a6b6;
 }
-component Field inherits VerticalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: 4px;
-    Sub { text: root.label; height: 18px; }
-    Label { text: root.value; height: 22px; }
-}
 component Metric inherits Card {
+    in property <string> tip;
+    HintArea { tip: root.tip; }
     in property <string> label;
     in property <string> value;
     in property <string> glyph;
@@ -121,7 +153,7 @@ component Metric inherits Card {
 component ProfileLine inherits Rectangle {
     in property <Profile> item;
     in property <bool> header;
-    in property <int> row;
+    private property <int> hue-index: round(root.item.key.to-float());
     in property <bool> selected;
     callback inspect();
     callback select-row();
@@ -136,14 +168,14 @@ component ProfileLine inherits Rectangle {
         padding-left: 10px; padding-right: 8px; spacing: 6px;
         HorizontalLayout {
             min-width: 150px; horizontal-stretch: 1; spacing: 10px;
-            if root.header: Sub { text: "环境名称 / 编号"; }
+            if root.header: Sub { text: "名称 / 编号"; }
             if !root.header: Rectangle {
                 width: 30px;
                 Rectangle {
                     width: 30px; height: 30px; border-radius: 15px;
-                    background: mod(root.row,4) == 0 ? @linear-gradient(140deg,#39cbff,#1864db 72%,#394cc9)
-                        : mod(root.row,4) == 1 ? @linear-gradient(140deg,#9e8afa,#6654d9)
-                        : mod(root.row,4) == 2 ? @linear-gradient(140deg,#39d1b6,#008579)
+                    background: mod(root.hue-index,4) == 0 ? @linear-gradient(140deg,#39cbff,#1864db 72%,#394cc9)
+                        : mod(root.hue-index,4) == 1 ? @linear-gradient(140deg,#9e8afa,#6654d9)
+                        : mod(root.hue-index,4) == 2 ? @linear-gradient(140deg,#39d1b6,#008579)
                         : @linear-gradient(140deg,#ffaf65,#d55c26);
                     Symbol { text: root.item.primary ? "\u{E774}" : "\u{E77B}"; font-size: 16px; color: white; }
                 }
@@ -200,7 +232,7 @@ component ProfileLine inherits Rectangle {
         HorizontalLayout {
             width: 81px; spacing: 5px;
             if root.header: Sub { text: "操作"; horizontal-alignment: center; }
-            if !root.header: Rectangle { width: 34px; Action { quiet: true; glyph: "\u{E8C8}"; accessible-label: "复制编号"; activate => { root.copy-id(); } } }
+            if !root.header: Rectangle { width: 34px; Action { quiet: true; glyph: "\u{E8C8}"; accessible-label: "复制编号"; tip: "复制环境编号"; activate => { root.copy-id(); } } }
             if !root.header: Rectangle {
                 width: 42px;
                 Label { text: "详情"; color: #0869bb; font-size: 13px; horizontal-alignment: center; }
@@ -249,7 +281,7 @@ export component Monitor inherits Window {
     default-font-family: "Microsoft YaHei UI";
     default-font-size: 14px;
     in property <bool> ready;
-    in property <string> message: "正在校验内置内核并准备环境…";
+    in property <string> message: "正在准备…";
     in property <string> updated;
     in property <string> kernel;
     in property <string> cpu;
@@ -315,17 +347,17 @@ export component Monitor inherits Window {
                 padding-left: 10px; padding-right: 14px; padding-top: 10px; spacing: 6px;
                 HorizontalLayout {
                     height: 36px; spacing: 8px;
-                    Label { text: ["浏览器环境","运行概览","MCP 连接","操作日志"][root.page]; font-weight: 600; font-size: 20px; horizontal-stretch: 1; }
+                    Label { text: ["环境","运行概览","MCP 连接","操作日志"][root.page]; font-weight: 600; font-size: 20px; horizontal-stretch: 1; }
                     if root.page == 0: LineEdit {
-                        width: 204px; height: 32px; placeholder-text: "搜索名称、编号或 IP";
+                        width: 204px; height: 32px; placeholder-text: "搜索环境";
                         text <=> root.search;
                         edited(text) => { root.apply-filter(); }
                     }
                     if root.page == 0 && root.profiles.length > 0: Action {
-                        glyph: "\u{E8B1}"; label: "随机指纹"; accent: true;
+                        glyph: "\u{E8B1}"; label: "随机指纹"; accent: true; tip: "仅更换当前环境的种子，保留登录数据。运行中需重启环境。";
                         activate => { root.regenerate(root.current.key); }
                     }
-                    Action { glyph: "\u{E72C}"; accessible-label: "刷新"; activate => { root.refresh(); } }
+                    Action { glyph: "\u{E72C}"; accessible-label: "刷新"; tip: "立即刷新，平时每 5 秒自动更新。"; activate => { root.refresh(); } }
                 }
                 if root.message != "": Card {
                     height: 34px;
@@ -350,13 +382,13 @@ export component Monitor inherits Window {
                             if root.profiles.length == 0: VerticalLayout {
                                 alignment: center; spacing: 8px;
                                 Symbol { text: "\u{E721}"; font-size: 26px; color: #809ab3; }
-                                Label { text: root.ready ? "没有匹配的环境" : "准备中"; horizontal-alignment: center; }
-                                if root.ready: Sub { text: "更换关键词或切换到全部环境"; horizontal-alignment: center; }
+                                Label { text: root.ready ? "无匹配环境" : "准备中"; horizontal-alignment: center; }
+                                if root.ready: Sub { text: "试试其他关键词"; horizontal-alignment: center; }
                             }
                             if root.profiles.length > 0: ScrollView {
                                 VerticalLayout {
                                     for profile[i] in root.profiles: ProfileLine {
-                                        item: profile; row: i; selected: root.selection == i;
+                                        item: profile; selected: root.selection == i;
                                         select-row => { root.selection = i; }
                                         copy-id => { root.copy(profile.key); }
                                         inspect => { root.selection = i; root.facts = profile.facts; root.inspect(profile.label + "   /   " + profile.key,profile.details); }
@@ -395,8 +427,8 @@ export component Monitor inherits Window {
                                 }
                                 Pair { caption: "出口 IP"; value: root.current.address; }
                                 Pair { caption: "代理"; value: root.current.proxy; }
-                                Pair { caption: "语言与时区"; value: root.current.language; }
-                                Pair { caption: "自动检测"; value: root.current.network; }
+                                Pair { caption: "语言与时区"; value: root.current.language; tip: root.current.language + " · 启动时按出口 IP 自动匹配。"; }
+                                Pair { caption: "检测"; value: root.current.network-state; tip: root.current.network; }
                             }
                         }
                     }
@@ -405,12 +437,12 @@ export component Monitor inherits Window {
                     spacing: 16px;
                     HorizontalLayout {
                         spacing: 8px;
-                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "活动实例"; glyph: "\u{E71D}"; value: root.running + " / " + root.limit; }
+                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "运行中"; glyph: "\u{E71D}"; value: root.running + " / " + root.limit; }
                         Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "CPU"; glyph: "\u{E9D9}"; value: root.cpu; }
-                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "内存工作集"; glyph: "\u{E950}"; value: root.memory; }
-                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "数据目录"; glyph: "\u{E8B7}"; value: root.disk; }
+                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "内存"; tip: "所有相关进程的工作集之和，共享内存可能重复计算。"; glyph: "\u{E950}"; value: root.memory; }
+                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "数据占用"; tip: "数据目录的磁盘占用，约每分钟更新。"; glyph: "\u{E8B7}"; value: root.disk; }
                     }
-                    Records { rows: root.processes; heading: "本机进程"; empty: "暂无活动进程"; }
+                    Records { rows: root.processes; heading: "进程"; empty: "暂无进程"; }
                 }
                 if root.page == 2: VerticalLayout {
                     spacing: 8px;
@@ -430,12 +462,12 @@ export component Monitor inherits Window {
                     }
                     VerticalLayout {
                         spacing: 8px;
-                        Records { height: 88px; rows: root.clients; heading: "已连接客户端"; empty: "等待 MCP 客户端连接"; }
-                        Records { rows: root.stats; heading: "工具调用与最近活动"; empty: "暂无调用"; }
+                        Records { height: 88px; rows: root.clients; heading: "客户端"; empty: "等待连接"; }
+                        Records { rows: root.stats; heading: "工具调用"; empty: "暂无调用"; }
                     }
                 }
                 if root.page == 3: Records {
-                    rows: root.logs; heading: "最近 50 条操作"; empty: "暂无操作记录";
+                    rows: root.logs; heading: "最近操作"; empty: "暂无操作记录";
                     view(title, data) => { root.facts = []; root.inspect(title,data); }
                 }
                 HorizontalLayout {
@@ -443,7 +475,10 @@ export component Monitor inherits Window {
                     Rectangle { width: 8px; Dot { on: root.connected > 0; } }
                     Sub { text: root.connected > 0 ? "MCP 已连接  ·  " + root.connected : "MCP 未连接"; }
                     Rectangle { horizontal-stretch: 1; }
-                    Sub { text: "CPU  " + root.cpu + "    ·    " + root.memory; }
+                    Sub {
+                        text: "CPU  " + root.cpu + "    ·    " + root.memory;
+                        HintArea { tip: "所有相关进程的工作集之和，共享内存可能重复计算。"; }
+                    }
                     Rectangle { width: 1px; Rectangle { height: 14px; background: #ccd6e0; } }
                     Sub { text: root.updated; }
                 }
@@ -482,6 +517,16 @@ export component Monitor inherits Window {
                 }
             }
         }
+    }
+    if Help.message != "" && root.dialog-title == "": Rectangle {
+        width: min(286px, measure.preferred-width + 24px);
+        measure := Text { visible: false; text: Help.message; font-size: 12px; }
+        height: hint.preferred-height + 16px;
+        x: clamp(Help.left - 12px, 8px, root.width - self.width - 8px);
+        y: Help.top + self.height + 30px < root.height ? Help.top + 20px : Help.top - self.height - 12px;
+        background: #fbfbfc; border-radius: 5px; border-width: 1px; border-color: #18000020;
+        drop-shadow-blur: 9px; drop-shadow-color: #00000022; drop-shadow-offset-y: 3px;
+        hint := Text { width: parent.width - 24px; text: Help.message; font-size: 12px; wrap: word-wrap; color: #202124; vertical-alignment: center; }
     }
     if root.toast != "": Rectangle {
         y: parent.height - 75px; width: 370px; height: 42px; background: #163650; border-radius: 8px;

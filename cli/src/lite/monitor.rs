@@ -143,6 +143,18 @@ fn profile(e: &Value) -> Profile {
     add("分组", &field(c, "group", "未分组"));
     add("标签", &field(c, "tags", "无"));
     add("备注", &field(c, "notes", "无"));
+    let status = field(net, "status", "启动时按出口 IP 自动检测。");
+    let state = if status.contains("失败") {
+        "失败"
+    } else if status.contains("超时") {
+        "超时"
+    } else if status.contains("未完成") {
+        "未完成"
+    } else if net["ip"].is_string() {
+        "已匹配"
+    } else {
+        "待检测"
+    };
     Profile {
         key: key.into(),
         label: field(c, "name", "未命名").into(),
@@ -163,7 +175,8 @@ fn profile(e: &Value) -> Profile {
         details: details.into(),
         address: ip.into(),
         region: location.into(),
-        network: field(net, "status", "启动后自动检测").into(),
+        network: status.into(),
+        network_state: state.into(),
         checked: field(net, "checked", "").into(),
     }
 }
@@ -325,7 +338,7 @@ fn render(ui: &Monitor, all: &RefCell<Vec<Profile>>, s: Value) {
             .any(|e| e["id"] == id && !e["owner"].is_null());
         ui.set_toast(
             format!(
-                "环境 {id} 的指纹已更新{}",
+                "{id} 指纹已更新{}",
                 if running { "，下次启动生效" } else { "" }
             )
             .into(),
@@ -340,7 +353,7 @@ fn render(ui: &Monitor, all: &RefCell<Vec<Profile>>, s: Value) {
     ui.set_ready(true);
     ui.set_updated(
         chrono::Local::now()
-            .format("更新于 %H:%M:%S")
+            .format("%H:%M:%S")
             .to_string()
             .into(),
     );
@@ -382,7 +395,7 @@ pub fn gui() -> Result<()> {
                 .is_ok();
             w.set_toast(
                 if ok {
-                    "已复制到剪贴板"
+                    "已复制"
                 } else {
                     "剪贴板正忙，请重试"
                 }
@@ -407,7 +420,7 @@ pub fn gui() -> Result<()> {
         if let Some(w) = weak.upgrade() {
             if let Ok(id) = key.parse::<i64>() {
                 if random_tx.try_send(Some(id)).is_err() {
-                    w.set_message("正在刷新，请稍后再试".into());
+                    w.set_message("刷新中，请稍候".into());
                 }
             }
         }
@@ -480,7 +493,7 @@ pub fn gui() -> Result<()> {
             if let (Some(w), Ok(result)) = (weak.upgrade(), updates.try_recv()) {
                 match result {
                     Ok(s) => render(&w, &profiles, s),
-                    Err(e) => w.set_message(format!("读取失败，请检查目录权限后刷新。{e}").into()),
+                    Err(e) => w.set_message(format!("读取失败 · {e}").into()),
                 }
             }
         },

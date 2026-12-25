@@ -44,6 +44,9 @@ jobs:
           key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
           restore-keys: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Verify MCP subprocess exit on Windows
+        timeout-minutes: 7
+        run: cargo test --locked --workspace --test cli_integration mcp_call_cli::explicit_unlimited_max_sessions_reaches_tool_subprocesses -- --exact --nocapture
       - shell: pwsh
         timeout-minutes: 15
         run: cargo test --locked --workspace 2>&1 | Tee-Object -FilePath tests.log

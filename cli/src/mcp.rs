@@ -5260,6 +5260,10 @@ fn run_command(
     stdin_body: Option<String>,
     timeout_ms: u64,
 ) -> Result<CliRun, String> {
+    // A CLI child may start a long-lived daemon. Keep the outer MCP pipes
+    // out of both processes so the client sees EOF when this server exits.
+    #[cfg(windows)]
+    crate::connection::prevent_stdio_handle_inheritance();
     command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

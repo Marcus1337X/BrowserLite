@@ -107,7 +107,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if i == 6 {
                 slint::quit_event_loop().unwrap();
             } else if i == 5 {
-                ui.set_facts(ModelRc::new(VecModel::from([("环境配置",""),("编号","120785"),("分组","个人"),("标签","工作"),("备注","默认环境"),("指纹模式","随机指纹"),("指纹种子","1037915489"),("内核版本","150.0.7871.186"),("系统与版本","Windows 11"),("浏览器品牌","Chromium"),("网络与地区",""),("出口 IP","203.0.113.20")].into_iter().map(|(k,v)|Fact{caption:k.into(),content:v.into(),section:v.is_empty()}).collect::<Vec<_>>())));
+                ui.set_facts(ModelRc::new(VecModel::from(
+                    [
+                        ("环境配置", ""),
+                        ("编号", "120785"),
+                        ("分组", "个人"),
+                        ("标签", "工作"),
+                        ("备注", "默认环境"),
+                        ("指纹模式", "随机指纹"),
+                        ("指纹种子", "1037915489"),
+                        ("内核版本", "150.0.7871.186"),
+                        ("系统与版本", "Windows 11"),
+                        ("浏览器品牌", "Chromium"),
+                        ("网络与地区", ""),
+                        ("出口 IP", "203.0.113.20"),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| Fact {
+                        caption: k.into(),
+                        content: v.into(),
+                        section: v.is_empty(),
+                    })
+                    .collect::<Vec<_>>(),
+                )));
                 ui.set_dialog_title("默认环境   /   120785".into());
             } else if i == 4 {
                 ui.set_page(0);

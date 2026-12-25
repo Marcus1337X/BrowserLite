@@ -167,10 +167,13 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
                 _ => {}
             }
         }
-        if name=="agent_browser_open" && value["isError"]!=true {
-            if let Ok(observed)=debug::invoke(n,&json!({"method":"Runtime.evaluate","params":{"expression":include_str!("standard.js"),"returnByValue":true,"awaitPromise":true}})){
-                let fields=&observed["result"]["value"];
-                if fields.is_object(){
+        if name == "agent_browser_open" && value["isError"] != true {
+            if let Ok(observed) = debug::invoke(
+                n,
+                &json!({"method":"Runtime.evaluate","params":{"expression":include_str!("standard.js"),"returnByValue":true,"awaitPromise":true}}),
+            ) {
+                let fields = &observed["result"]["value"];
+                if fields.is_object() {
                     c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=?",
                         params![fields.to_string(),n])?;
                 }

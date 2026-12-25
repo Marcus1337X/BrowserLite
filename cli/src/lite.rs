@@ -177,7 +177,10 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
         return list(c);
     };
     match op {
-        "timeline"|"events_export"|"flow_save"|"flows"|"task_start"|"task_stop"|"record_start"|"record_stop"|"clear_records"|"body_export"=>return events::manage(c,dir,id,a),
+        "timeline" | "events_export" | "flow_save" | "flows" | "task_start" | "task_stop"
+        | "record_start" | "record_stop" | "clear_records" | "body_export" => {
+            return events::manage(c, dir, id, a)
+        }
         "bodies" | "body" => return capture::query(c, dir, id, a),
         "export" => return Ok(cfg),
         "default" => {
@@ -237,9 +240,9 @@ fn kernel_path(c: &Connection, v: &str) -> Result<String> {
         })?,
     )
 }
-pub mod debug;
-mod events;
 pub mod bundle;
 pub mod capture;
+pub mod debug;
+mod events;
 mod runtime;
 pub use runtime::*;

@@ -217,9 +217,24 @@ pub fn attach(client: &Arc<CdpClient>) {
     };
     let (mut events, lost) = client.subscribe_methods_bounded_with_loss(
         &[
-            "Network.webSocketCreated","Network.webSocketWillSendHandshakeRequest","Network.webSocketHandshakeResponseReceived","Network.webSocketFrameReceived","Network.webSocketFrameSent","Network.webSocketFrameError","Network.webSocketClosed","Network.eventSourceMessageReceived",
-            "Network.requestWillBeSentExtraInfo","Network.responseReceivedExtraInfo",
-            "Runtime.consoleAPICalled","Runtime.exceptionThrown","Log.entryAdded","Debugger.scriptParsed","Debugger.paused","Debugger.resumed","Security.visibleSecurityStateChanged","Audits.issueAdded",
+            "Network.webSocketCreated",
+            "Network.webSocketWillSendHandshakeRequest",
+            "Network.webSocketHandshakeResponseReceived",
+            "Network.webSocketFrameReceived",
+            "Network.webSocketFrameSent",
+            "Network.webSocketFrameError",
+            "Network.webSocketClosed",
+            "Network.eventSourceMessageReceived",
+            "Network.requestWillBeSentExtraInfo",
+            "Network.responseReceivedExtraInfo",
+            "Runtime.consoleAPICalled",
+            "Runtime.exceptionThrown",
+            "Log.entryAdded",
+            "Debugger.scriptParsed",
+            "Debugger.paused",
+            "Debugger.resumed",
+            "Security.visibleSecurityStateChanged",
+            "Audits.issueAdded",
             "Network.requestWillBeSent",
             "Network.responseReceived",
             "Network.dataReceived",
@@ -229,13 +244,16 @@ pub fn attach(client: &Arc<CdpClient>) {
         128,
     );
     let weak = Arc::downgrade(client);
-    let session=uuid::Uuid::new_v4().to_string();
-    let default=env::var_os("BROWSERLITE_CAPTURE").is_some();
+    let session = uuid::Uuid::new_v4().to_string();
+    let default = env::var_os("BROWSERLITE_CAPTURE").is_some();
     tokio::spawn(async move {
         let dir = root().join("bodies");
         let Ok(c) = db(&root()) else { return };
-        if let Err(e)=fs::create_dir_all(&dir){eprintln!("{e}");return;}
-        let mut recording=default;
+        if let Err(e) = fs::create_dir_all(&dir) {
+            eprintln!("{e}");
+            return;
+        }
+        let mut recording = default;
         let mut open = HashMap::<(Option<String>, String), Body>::new();
         while let Some(event) = events.recv().await {
             if lost.swap(false, Ordering::SeqCst) {
@@ -244,10 +262,16 @@ pub fn attach(client: &Arc<CdpClient>) {
                 }
                 let _=c.execute("INSERT INTO log(id,tool,args,result) VALUES(?,'capture','{}','{\"error\":\"CDP queue overflow\"}')",[id]);
             }
-            if event.method!="Network.dataReceived"{
-                recording=c.query_row("SELECT enabled FROM recording WHERE env=?",[id],|r|r.get(0)).unwrap_or(default);
-                if recording||!event.method.starts_with("Network."){
-                    if let Err(err)=events::record(&c,id,&session,&event){eprintln!("{err}")}
+            if event.method != "Network.dataReceived" {
+                recording = c
+                    .query_row("SELECT enabled FROM recording WHERE env=?", [id], |r| {
+                        r.get(0)
+                    })
+                    .unwrap_or(default);
+                if recording || !event.method.starts_with("Network.") {
+                    if let Err(err) = events::record(&c, id, &session, &event) {
+                        eprintln!("{err}")
+                    }
                 }
             }
             let p = &event.params;
@@ -255,7 +279,9 @@ pub fn attach(client: &Arc<CdpClient>) {
                 continue;
             };
             let key = (event.session_id.clone(), request.to_owned());
-            if !recording && !open.contains_key(&key){continue}
+            if !recording && !open.contains_key(&key) {
+                continue;
+            }
             match event.method.as_str() {
                 "Network.requestWillBeSent" => {
                     if let Some(b) = open.remove(&key) {
@@ -300,7 +326,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                         }
                     }
                 }
-                "Network.loadingFinished"|"Network.loadingFailed" => {
+                "Network.loadingFinished" | "Network.loadingFailed" => {
                     if let Some(b) = open.remove(&key) {
                         let issue = if event.method == "Network.loadingFailed" {
                             Some(p["errorText"].as_str().unwrap_or("transfer interrupted"))
@@ -310,7 +336,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                         let _ = b.finish(&c, issue);
                     }
                 }
-                _=>{}
+                _ => {}
             }
         }
         for (_, b) in open {

@@ -1682,6 +1682,7 @@ impl BrowserManager {
             .send_command_no_params("Network.enable", Some(session_id))
             .await?;
         if std::env::var_os("BROWSERLITE_ENV").is_some() {
+            crate::lite::locale::configure(&self.client,session_id).await;
             self.client
                 .send_command(
                     "Runtime.addBinding",

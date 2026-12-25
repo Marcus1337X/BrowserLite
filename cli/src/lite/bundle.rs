@@ -90,6 +90,7 @@ pub fn prepare() -> Result<()> {
         )?;
     }
     tx.execute("UPDATE env SET cfg=json_set(cfg,'$.kernel',?) WHERE cfg IS NOT NULL AND json_extract(cfg,'$.kernel') IS NULL",[VERSION])?;
+    tx.execute("UPDATE env SET cfg=json_remove(cfg,'$.language','$.timezone','$.locale') WHERE cfg IS NOT NULL AND (json_type(cfg,'$.language') IS NOT NULL OR json_type(cfg,'$.timezone') IS NOT NULL OR json_type(cfg,'$.locale') IS NOT NULL)",[])?;
     tx.commit()?;
     Ok(())
 }

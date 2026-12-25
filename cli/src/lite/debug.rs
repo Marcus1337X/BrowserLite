@@ -45,8 +45,6 @@ const METHODS: &[&str] = &[
     "Network.getCookies",
     "Emulation.setDeviceMetricsOverride",
     "Emulation.clearDeviceMetricsOverride",
-    "Emulation.setTimezoneOverride",
-    "Emulation.setLocaleOverride",
     "Emulation.setTouchEmulationEnabled",
     "Emulation.setGeolocationOverride",
     "Emulation.clearGeolocationOverride",

@@ -31,8 +31,6 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         ("brand", "fingerprint-brand"),
         ("brandVersion", "fingerprint-brand-version"),
         ("cores", "fingerprint-hardware-concurrency"),
-        ("language", "lang"),
-        ("timezone", "timezone"),
         ("scale", "force-device-scale-factor"),
     ] {
         if !cfg[key].is_null() {
@@ -96,6 +94,7 @@ fn response(value: Value, error: bool) -> Value {
 type Call<'a> = dyn Fn(&Value) -> std::result::Result<Value, String> + 'a;
 fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> {
     let name = params["name"].as_str().ok_or("missing tool")?;
+    if name.ends_with("_timezone") || name.ends_with("_locale") {return Err("语言和时区按出口 IP 自动确定".into())}
     let a = &params["arguments"];
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let owners = rows(
@@ -188,6 +187,17 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         let _ = READY.set(());
     }
     let mut c = db(&root())?;
+    if p["name"]=="browserlite" && p["arguments"]["action"]=="network_test" {
+        let Some((id,_))=select(&c,&p["arguments"])? else{return Ok(response(list(&c)?,true))};
+        let report:Option<String>=c.query_row("SELECT report FROM exit_info WHERE env=?",[id],|r|r.get(0)).optional()?;
+        let report:Value=report.map(|s|serde_json::from_str(&s)).transpose()?.unwrap_or(Value::Null);
+        let owner:Option<u32>=c.query_row("SELECT owner FROM env WHERE id=?",[id],|r|r.get(0))?;
+        let observed=if owner==Some(std::process::id()) && crate::connection::daemon_ready(&id.to_string()){
+            let value=debug::invoke(id,&json!({"method":"Runtime.evaluate","params":{"expression":"({language:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})","returnByValue":true}}))?;
+            value["result"]["value"].clone()
+        }else{Value::Null};
+        return Ok(response(json!({"id":id,"network":report,"observed":observed}),false));
+    }
     if p["name"] == "browserlite" && p["arguments"]["action"] == "restart" {
         let a = &p["arguments"];
         let Some((id, _)) = select(&c, a)? else {

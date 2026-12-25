@@ -24,6 +24,7 @@ fn db(dir: &Path) -> Result<Connection> {
  CREATE TABLE IF NOT EXISTS log(seq INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,id INTEGER,tool TEXT,args TEXT,result TEXT);
  CREATE TABLE IF NOT EXISTS bodies(seq INTEGER PRIMARY KEY,env INTEGER,at TEXT DEFAULT CURRENT_TIMESTAMP,tab TEXT,request TEXT,kind TEXT,url TEXT,meta TEXT,file TEXT NOT NULL,bytes INTEGER DEFAULT 0,sha256 TEXT,complete INTEGER DEFAULT 0,error TEXT DEFAULT 'capture pending or interrupted');
  CREATE INDEX IF NOT EXISTS body_env ON bodies(env,seq);
+ CREATE TABLE IF NOT EXISTS exit_info(env INTEGER PRIMARY KEY,report TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS clients(pid INTEGER PRIMARY KEY,connected TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE IF NOT EXISTS debugging(env INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
@@ -33,9 +34,9 @@ fn db(dir: &Path) -> Result<Connection> {
 }
 
 pub fn schema() -> Value {
-    json!({"name":"browserlite","description":"Manage persistent environments. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
- "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
- "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,language,timezone,width,height,scale,proxy"},
+    json!({"name":"browserlite","description":"Manage persistent environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; restart for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
+ "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","network_test","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
+ "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,width,height,scale,proxy"},
  "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
 }
 fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>> {
@@ -45,7 +46,7 @@ fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>> {
 }
 fn list(c: &Connection) -> Result<Value> {
     Ok(
-        json!({"environments":rows(c,"SELECT json_object('id',id,'config',json(cfg),'default',selected,'owner',owner,'pendingRestart',active IS NOT NULL AND active<>cfg) FROM env WHERE cfg IS NOT NULL ORDER BY id")?,
+        json!({"environments":rows(c,"SELECT json_object('id',id,'config',json(cfg),'network',json((SELECT report FROM exit_info WHERE env=id)),'default',selected,'owner',owner,'pendingRestart',active IS NOT NULL AND active<>cfg) FROM env WHERE cfg IS NOT NULL ORDER BY id")?,
  "kernels":rows(c,"SELECT json_quote(version) FROM kernels ORDER BY version")?,
  "settings":rows(c,"SELECT json_group_object(key,value) FROM settings")?[0]}),
     )
@@ -197,6 +198,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             {
                 return Err("close environment first".into());
             }
+            c.execute("DELETE FROM exit_info WHERE env=?",[id])?;
             let path = dir.join("profiles").join(id.to_string());
             if path.exists() {
                 fs::remove_dir_all(path)?
@@ -204,6 +206,12 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
         }
         "create" | "import" | "copy" | "edit" | "regenerate" => {
             if let Some(patch) = a["config"].as_object() {
+                if ["language","timezone","locale"].iter().any(|k|patch.contains_key(*k)) {
+                    return Err("语言和时区由出口 IP 自动确定，不支持手动指定".into());
+                }
+                if patch.contains_key("proxy") && op=="edit"{
+                    c.execute("DELETE FROM exit_info WHERE env=?",[id])?;
+                }
                 cfg.as_object_mut().unwrap().extend(patch.clone())
             }
             if op == "regenerate" {
@@ -245,6 +253,7 @@ fn kernel_path(c: &Connection, v: &str) -> Result<String> {
 pub mod bundle;
 pub mod capture;
 pub mod debug;
+pub mod locale;
 mod events;
 mod monitor;
 mod runtime;

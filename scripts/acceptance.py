@@ -56,6 +56,11 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
         self.send_response(200)
         self.send_header("Connection","close")
+        if self.path=="/exit-test":
+            self.send_header("Content-Type","application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ip":"203.0.113.8","country_code":"JP","city":"Tokyo","timezone":"Asia/Tokyo","languages":"ja,en"}')
+            return
         if self.path in ("/tiny-text","/tiny-binary"):
             binary=self.path=="/tiny-binary"
             data=bytes(range(256)) if binary else "BrowserLite 快速响应".encode()
@@ -253,7 +258,7 @@ def browser():
         initial=app("list")
         assert initial["settings"]==dict(maxSessions=1,idleMs=300000,pageSize=50,previewBytes=65536,warningBytes=256*MiB)
         original=initial["environments"][0]["id"]
-        custom=dict(mode="custom",seed=42,name="环境 A",language="zh-CN",cores=2)
+        custom=dict(mode="custom",seed=42,name="环境 A",group="测试",cores=2)
         a=app("create",config=custom)["id"]
         cfg=app("export",id=a)
         assert all(cfg[k]==v for k,v in custom.items())
@@ -268,7 +273,7 @@ def browser():
             app("regenerate")
             fresh=app("export")
             assert fresh["mode"]=="random" and fresh["seed"] and fresh["name"]=="改名"
-            assert fresh["language"]=="zh-CN" and fresh["cores"]==2
+            assert fresh["group"]=="测试" and fresh["cores"]==2
         finally:
             app("default",id=original)
             app("delete",id=b)
@@ -284,6 +289,17 @@ def browser():
     app("task_start",name="browser")
     app("record_start")
     web("open",url=base+"/redirect")
+
+    def regional():
+        result=app("network_test")
+        assert result["network"]["ip"]=="203.0.113.8",result
+        assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"},result
+        try:
+            app("edit",config={"language":"fr"})
+        except RuntimeError:
+            return result
+        raise AssertionError("manual override was accepted")
+    check("automatic browser locale, time zone and network API",regional)
 
     def gui():
         import ctypes
@@ -750,6 +766,7 @@ def cycle():
 with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     base=f"http://127.0.0.1:{server.server_port}"
+    os.environ["BROWSERLITE_TEST_PORT"]=str(server.server_port)
     # Only Windows components are visible via PATH to the app and its children.
     win=Path(os.environ["SystemRoot"])
     os.environ["PATH"]=os.pathsep.join(str(x) for x in (win/"System32",win,win/"System32/WindowsPowerShell/v1.0"))

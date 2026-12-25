@@ -745,6 +745,7 @@ fn handle_request(
 fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, ProtocolError> {
     let mut tools = tools_for_config(config);
     if crate::lite::enabled() {
+        tools.retain(|tool| !tool["name"].as_str().is_some_and(|n|n.ends_with("_timezone")||n.ends_with("_locale")));
         tools.insert(0, crate::lite::debug::schema());
         tools.insert(0, crate::lite::schema());
     }

@@ -7,8 +7,6 @@ slint::include_modules!();
 fn field(v: &Value, k: &str, default: &str) -> String {
     match &v[k] {
         Value::Null => default.to_owned(),
-        Value::Bool(true) => "是".into(),
-        Value::Bool(false) => "否".into(),
         Value::String(s) if !s.trim().is_empty() => s.clone(),
         Value::String(_) => default.to_owned(),
         x => x.to_string(),
@@ -40,7 +38,8 @@ fn profile(e: &Value) -> Profile {
             subtitle.push_str(&format!("  #{tag}"));
         }
     }
-    let seed = field(c, "seed", "内核默认");
+    let observed = &net["observed"];
+    let cores = field(c, "cores", &field(observed, "cores", "跟随内核"));
     let mode = match c["mode"].as_str() {
         Some("random") => "随机指纹",
         Some("custom") => "自定义",
@@ -49,15 +48,17 @@ fn profile(e: &Value) -> Profile {
     let kernel = field(c, "kernel", "—");
     let platform = format!(
         "{} {}",
-        field(c, "platform", "跟随内核"),
+        field(c, "platform", &field(observed, "system", "跟随内核")),
         field(c, "platformVersion", "")
     );
-    let viewport = format!(
-        "{} × {}  /  {}",
-        field(c, "width", "自动"),
-        field(c, "height", "自动"),
-        field(c, "scale", "默认缩放")
-    );
+    let viewport = match (c["width"].as_u64(), c["height"].as_u64()) {
+        (Some(w), Some(h)) => format!("{w} × {h}"),
+        _ => field(observed, "viewport", "跟随内核"),
+    };
+    let viewport = match c["scale"].as_f64().or_else(|| observed["scale"].as_f64()) {
+        Some(scale) => format!("{viewport}  /  {:.0}%", scale * 100.),
+        None => viewport,
+    };
     let proxy = field(c, "proxy", "直连");
     let ip = field(net, "ip", "尚未检测");
     let location = field(net, "region", "");
@@ -66,7 +67,6 @@ fn profile(e: &Value) -> Profile {
         field(net, "language", "自动"),
         field(net, "timezone", "自动")
     );
-    let observed = &net["observed"];
     let mut facts = Vec::new();
     let mut details = String::new();
     let mut add = |caption: &str, content: &str| {
@@ -82,75 +82,24 @@ fn profile(e: &Value) -> Profile {
             section,
         });
     };
-    add("环境配置", "");
-    add("编号", &key);
-    add("分组", &field(c, "group", "未分组"));
-    add("标签", &field(c, "tags", "无"));
-    add("备注", &field(c, "notes", "无"));
+    add("指纹概览", "");
     add("指纹模式", mode);
-    add("指纹种子", &seed);
-    add("内核版本", &kernel);
-    add("系统与版本", platform.trim());
-    add("浏览器品牌", &field(c, "brand", "Chromium"));
-    add("品牌版本", &field(c, "brandVersion", "跟随内核"));
-    add("逻辑处理器", &field(c, "cores", "跟随内核"));
-    add("视口与缩放", &viewport);
+    add("系统平台", platform.trim());
+    let brand = field(c, "brand", &field(observed, "brand", "Chromium"));
+    let version = field(c, "brandVersion", &kernel);
+    add("浏览器", &format!("{brand} {version}"));
+    add("逻辑处理器", &cores);
+    add("窗口与缩放", &viewport);
+    add("语言与时区", &language);
     add("网络与地区", "");
     add("代理", &proxy);
     add("出口 IP", &ip);
     add("地区", &field(net, "region", "尚未检测"));
-    add("语言与时区", &language);
-    add("检测时间", &field(net, "checked", "—"));
-    add("检测服务", &field(net, "provider", "ipwho.is"));
     add("检测结果", &field(net, "status", "启动后自动检测"));
-    add("上次页面实测", "");
-    add("采集时间", &field(net, "observedAt", "打开页面后采集"));
-    for (caption, k) in [
-        ("用户代理 UA", "userAgent"),
-        ("品牌与版本", "brand"),
-        ("系统", "system"),
-        ("系统版本", "platformVersion"),
-        ("平台标识", "platform"),
-        ("架构", "architecture"),
-        ("位数", "bits"),
-        ("设备型号", "model"),
-        ("移动设备", "mobile"),
-        ("逻辑处理器", "cores"),
-        ("设备内存 (GiB)", "memory"),
-        ("触控点", "touch"),
-        ("WoW64", "wow64"),
-        ("显卡厂商", "vendor"),
-        ("图形渲染器", "renderer"),
-        ("WebGL 版本", "webgl"),
-        ("屏幕方向", "orientation"),
-        ("像素深度 (bit)", "pixelDepth"),
-        ("配色偏好", "colorScheme"),
-        ("PDF 查看器", "pdf"),
-        ("屏幕分辨率", "screen"),
-        ("可用分辨率", "available"),
-        ("页面视口", "viewport"),
-        ("设备像素比", "scale"),
-        ("色深 (bit)", "color"),
-        ("首选语言", "language"),
-        ("语言列表", "languages"),
-        ("时区", "timezone"),
-        ("WebRTC 接口", "rtc"),
-        ("Cookie", "cookies"),
-        ("禁止追踪", "dnt"),
-    ] {
-        add(
-            caption,
-            &field(
-                observed,
-                k,
-                if observed.is_null() {
-                    "待采集"
-                } else {
-                    "未提供"
-                },
-            ),
-        );
-    }
+    add("环境信息", "");
+    add("分组", &field(c, "group", "未分组"));
+    add("标签", &field(c, "tags", "无"));
+    add("备注", &field(c, "notes", "无"));
     Profile {
         key: key.into(),
         label: field(c, "name", "未命名").into(),
@@ -163,8 +112,8 @@ fn profile(e: &Value) -> Profile {
         proxy: proxy.into(),
         recent: clock(&e["last"]),
         kernel: kernel.into(),
-        seed: seed.into(),
-        platform: platform.into(),
+        cores: cores.into(),
+        platform: platform.trim().into(),
         language: language.into(),
         viewport: viewport.into(),
         facts: model(facts),

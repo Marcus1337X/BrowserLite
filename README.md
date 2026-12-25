@@ -4,7 +4,7 @@ Windows x64 无头浏览器与 MCP 服务。功能目标见 [开发计划](Brows
 
 ## 使用
 
-将发布包解压到可写目录。双击 BrowserLite.exe 打开只读监视器，采用 Rust 和 Slint 绘制界面，支持环境筛选、复制编号、配置详情、运行概览、客户端配置和操作日志。客户端使用同一 EXE 加 `--mcp`，关闭监视器不关闭 MCP。运行数据位于 EXE 旁的 data 目录，操作日志和配置以明文保存，请勿公开该目录。
+将发布包解压到可写目录。双击 BrowserLite.exe 打开环境面板，采用 Rust 和 Slint 绘制界面，支持环境筛选、复制编号、配置详情、运行概览、客户端配置和操作日志。客户端使用同一 EXE 加 `--mcp`，关闭监视器不关闭 MCP。运行数据位于 EXE 旁的 data 目录，操作日志和配置以明文保存，请勿公开该目录。
 
 将 mcp.json 中的路径替换为实际绝对路径。Codex 配置示例
 
@@ -18,21 +18,27 @@ args = ["--mcp"]
 
 使用 agent_browser_open 导航，其他环境通过 session 传入六位编号字符串。使用 agent_browser_close 关闭。通过 list 查看配置，edit 修改配置，copy 复制配置到新编号，default 切换默认，log 获取操作序号，replay 的 steps 传入操作序号数组。回放会重复实际网页操作。export 与 import 仅传递配置，不包含浏览器数据。
 
-## 只读环境监视器
+## 环境面板
 
 ![BrowserLite 环境列表](docs/monitor/environments.png)
 
-[运行概览](docs/monitor/overview.png) · [MCP 连接](docs/monitor/clients.png) · [操作日志](docs/monitor/logs.png) · [小窗口](docs/monitor/compact.png)
+[运行概览](docs/monitor/overview.png) · [MCP 连接](docs/monitor/clients.png) · [操作日志](docs/monitor/logs.png) · [小窗口](docs/monitor/compact.png) · [指纹详情](docs/monitor/details.png)
 
 以上为 Windows 软件渲染器截图，使用合成数据。
 
-双击打开后默认显示环境列表。名称、六位编号、分组、标签、代理、出口 IP 和地区均可搜索。运行状态与默认标记相互独立。最近使用按浏览器操作日志显示本地时间。点选一行查看摘要，点击详情查看全部配置，复制按钮只复制当前行编号。新建和编辑仍由 MCP 执行。环境可选字段包括 `group`、`tags`（字符串数组）和 `notes`。
+双击打开后默认显示环境列表。名称、六位编号、分组、标签、代理、出口 IP 和地区均可搜索。运行状态与默认标记相互独立。最近使用按浏览器操作日志显示本地时间。点选一行查看摘要，点击详情查看分组摘要，复制按钮只复制当前行编号。新建和编辑仍由 MCP 执行。环境可选字段包括 `group`、`tags`（字符串数组）和 `notes`。
+
+可以创建多个环境，同一数据目录同时只允许一个环境运行。切换前先关闭当前环境。各环境使用独立的 Chromium 用户目录。复制随机环境会生成新种子，复制自定义环境会保留自定义配置。浏览器数据、请求正文、事件、任务、流程和工具回放按编号区分。管理面板和本地文件可访问所有环境，不能作为不同 Windows 用户间的权限隔离。
+
+选中一行后点击右上角的“随机指纹”，或用 MCP 调用 `{"action":"regenerate","id":123456}`。操作仅更新所选环境的模式和种子，保留 Cookie、登录状态及代理。运行中的环境下次启动时生效。MCP 省略编号时操作默认环境，面板选中行不会改变默认环境。
+
+详情分为指纹概览、网络与地区、环境信息。概览只列模式、系统、浏览器、逻辑处理器、窗口与缩放、语言与时区。未指定的系统和设备参数在打开页面后用内核提供的值补充。更改配置后请以重启环境后的显示为准。
 
 运行概览按应用和内核目录归集进程。CPU 根据采样间隔计算，首次采样可能显示零，工作集相加包含共享页。磁盘统计约每分钟更新，其余数据约每五秒刷新。MCP 页面提供 Codex 和 Claude Code 的配置复制，日志页可查看最近 50 条操作和结果详情。界面与剪贴板内容可能包含代理、出口 IP 和其他敏感字段。
 
 ## 自动语言与时区
 
-环境启动时，浏览器通过自身网络访问 [ipwho.is](https://ipwhois.io/documentation) 的 HTTPS JSON 接口。检测请求禁用凭据与缓存，服务方会看到该请求的出口 IP。仅打开只读窗口不会触发网络检测。浏览器进程内复用本次检测结果，切换代理后用 restart 重启环境。分流或轮换代理可能让其他网站看到不同出口。
+环境启动时，浏览器通过自身网络访问 [ipwho.is](https://ipwhois.io/documentation) 的 HTTPS JSON 接口。检测请求禁用凭据与缓存，服务方会看到该请求的出口 IP。仅打开面板不会触发网络检测。浏览器进程内复用本次检测结果，切换代理后用 restart 重启环境。分流或轮换代理可能让其他网站看到不同出口。
 
 语言依据返回的国家代码，由 ICU 的 CLDR 地区数据推断，时区取服务返回的 IANA 标识。IP 提供地区估计，无法推断个人语言偏好。检测超时或失败会显示原因，沿用内核默认值，不会改走另一条直连线路重试。自动检测不修改 Windows 设置，不授予网页定位权限。旧环境的 language、locale、timezone 配置在首次准备时移除，创建、导入和编辑不再接受这些字段。
 
@@ -52,7 +58,7 @@ args = ["--mcp"]
 
 - `browserlite` 支持环境与内核管理、任务、流程和记录。工具参数中的 id 是六位数字。其他浏览器工具的 session 是六位字符串。不提供编号时使用默认环境。
 - `{"action":"restart","url":"about:blank"}` 关闭并重新打开环境。运行时编辑配置会标记 pendingRestart，待下次启动生效。regenerate 更换指纹种子，保留其他配置。更换内核时通过 kernel_import 导入受信 ZIP，再用 edit 设置 config.kernel。内置版本不可移除。
-- `{"action":"settings","config":{"maxSessions":1,"idleMs":300000,"pageSize":50,"previewBytes":65536,"warningBytes":268435456}}` 调整资源设置。其中并发上限和空闲时长在实例启动时传递给驱动。录制、调试或活动任务会阻止空闲关闭。
+- `{"action":"settings","config":{"maxSessions":1,"idleMs":300000,"pageSize":50,"previewBytes":65536,"warningBytes":268435456}}` 调整资源设置。maxSessions 固定为 1，其他值会被拒绝。空闲时长在实例启动时传递给驱动。录制、调试或活动任务会阻止空闲关闭。
 - task_start 和 task_stop 标记任务范围。task_start 要求 name。使用 `{"action":"flow_save","name":"填写表单","steps":[3,4]}` 保存操作日志中的步骤，再用 `{"action":"replay","name":"填写表单"}` 执行。flows 列出已保存的流程。
 - record_start 开始记录，record_stop 停止接收新请求。对文件上传，须在启动浏览器前开始记录，以便内核初始化时安装 Blob 读取逻辑。已打开的环境请在开始记录后 restart。用 clear_records 清除已关闭环境的事件和正文。
 - timeline 支持 after 增量查询。config 可包含 task、session、tab、request、event、method、resource、status、regex、from、to。session 在此处是记录会话标识。时间使用 UTC ISO 8601 字符串。例 `{"action":"timeline","config":{"event":"Network.webSocketFrameReceived","task":"连接检查"}}`。SSE 事件名为 Network.eventSourceMessageReceived。events_export 用相同筛选条件导出 JSON。body_export 按 seq 导出原始文件，config.pretty 可将 JSON 格式化。HAR 使用 agent_browser_network_har_start 与 agent_browser_network_har_stop。

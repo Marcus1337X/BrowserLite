@@ -5,7 +5,7 @@ export struct Profile {
     address: string, region: string, network: string, checked: string,
     key: string, label: string, subtitle: string, group-name: string, running: bool,
     pending: bool, primary: bool, mode: string, proxy: string, recent: string,
-    kernel: string, seed: string, platform: string, language: string, viewport: string, details: string,
+    kernel: string, cores: string, platform: string, language: string, viewport: string, details: string,
 }
 export struct Entry { label: string, info: string, value: string, note: string, bad: bool, detail: string }
 component Label inherits Text {
@@ -352,9 +352,9 @@ export component Monitor inherits Window {
                                     Label { text: "指纹与设备"; font-weight: 600; horizontal-stretch: 1; }
                                     Sub { text: root.current.pending ? "待重启" : "ID " + root.current.key; }
                                 }
-                                Pair { caption: "指纹种子"; value: root.current.seed; }
+                                Pair { caption: "逻辑处理器"; value: root.current.cores; }
                                 Pair { caption: "系统平台"; value: root.current.platform; }
-                                Pair { caption: "视口与缩放"; value: root.current.viewport; }
+                                Pair { caption: "窗口与缩放"; value: root.current.viewport; }
                                 Pair { caption: "内核版本"; value: root.current.kernel; }
                             }
                         }

@@ -298,7 +298,7 @@ def browser():
         result=app("network_test")
         assert result["network"]["ip"]=="203.0.113.8",result
         facts=result["network"]["observed"]
-        assert facts["userAgent"] and facts["cores"] and facts["screen"] and facts["timezone"]=="Asia/Tokyo",facts
+        assert facts["system"] and facts["cores"] and facts["viewport"] and facts["scale"],facts
         assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"},result
         actual=js("fetch('/accepted-language').then(r=>r.text())")
         assert actual.split(",")[0]=="ja-JP",actual

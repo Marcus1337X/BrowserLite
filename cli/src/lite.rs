@@ -246,7 +246,7 @@ pub mod bundle;
 pub mod capture;
 pub mod debug;
 mod events;
-mod runtime;
 mod monitor;
+mod runtime;
 pub use monitor::gui;
 pub use runtime::*;

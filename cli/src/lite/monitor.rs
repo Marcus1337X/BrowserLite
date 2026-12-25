@@ -1,172 +1,357 @@
 use super::*;
-use slint::{ComponentHandle, ModelRc, VecModel, SharedString};
-use std::{cell::RefCell,rc::Rc,sync::mpsc,time::Duration};
-use sysinfo::{System, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::{cell::RefCell, rc::Rc, sync::mpsc, time::Duration};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 slint::include_modules!();
 
-fn field(v:&Value,k:&str,default:&str)->String{
+fn field(v: &Value, k: &str, default: &str) -> String {
     match &v[k] {
-        Value::Null=>default.to_owned(),
-        Value::String(s) if !s.trim().is_empty()=>s.clone(),
-        Value::String(_)=>default.to_owned(),
-        x=>x.to_string(),
+        Value::Null => default.to_owned(),
+        Value::String(s) if !s.trim().is_empty() => s.clone(),
+        Value::String(_) => default.to_owned(),
+        x => x.to_string(),
     }
 }
-fn clock(v:&Value)->SharedString{
-    v.as_str().and_then(|s|chrono::NaiveDateTime::parse_from_str(s,"%Y-%m-%d %H:%M:%S").ok())
-        .map(|t|t.and_utc().with_timezone(&chrono::Local).format("%m-%d %H:%M").to_string()).unwrap_or_else(||"尚未使用".into()).into()
+fn clock(v: &Value) -> SharedString {
+    v.as_str()
+        .and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok())
+        .map(|t| {
+            t.and_utc()
+                .with_timezone(&chrono::Local)
+                .format("%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|| "尚未使用".into())
+        .into()
 }
-fn profile(e:&Value)->Profile {
-    let c=&e["config"];
-    let net=&e["network"];
-    let key=e["id"].to_string();
-    let group=field(c,"group","");
-    let mut subtitle=format!("ID  {key}");
-    if !group.is_empty(){subtitle.push_str(&format!("  ·  {group}"));}
-    if let Some(tags)=c["tags"].as_array(){
-        for tag in tags.iter().filter_map(Value::as_str).take(3){subtitle.push_str(&format!("  #{tag}"));}
+fn profile(e: &Value) -> Profile {
+    let c = &e["config"];
+    let net = &e["network"];
+    let key = e["id"].to_string();
+    let group = field(c, "group", "");
+    let mut subtitle = format!("ID  {key}");
+    if !group.is_empty() {
+        subtitle.push_str(&format!("  ·  {group}"));
     }
-    let seed=field(c,"seed","内核默认");
-    let mode=match c["mode"].as_str(){Some("random")=>"随机指纹",Some("custom")=>"自定义",_=>"默认指纹"};
-    let kernel=field(c,"kernel","—");
-    let platform=format!("{} {}",field(c,"platform","跟随内核"),field(c,"platformVersion",""));
-    let viewport=format!("{} × {}  /  {}",field(c,"width","自动"),field(c,"height","自动"),field(c,"scale","默认缩放"));
-    let proxy=field(c,"proxy","直连");
-    let ip=field(net,"ip","尚未检测");
-    let location=field(net,"region","");
-    let language=format!("{}  /  {}",field(net,"language","自动"),field(net,"timezone","自动"));
+    if let Some(tags) = c["tags"].as_array() {
+        for tag in tags.iter().filter_map(Value::as_str).take(3) {
+            subtitle.push_str(&format!("  #{tag}"));
+        }
+    }
+    let seed = field(c, "seed", "内核默认");
+    let mode = match c["mode"].as_str() {
+        Some("random") => "随机指纹",
+        Some("custom") => "自定义",
+        _ => "默认指纹",
+    };
+    let kernel = field(c, "kernel", "—");
+    let platform = format!(
+        "{} {}",
+        field(c, "platform", "跟随内核"),
+        field(c, "platformVersion", "")
+    );
+    let viewport = format!(
+        "{} × {}  /  {}",
+        field(c, "width", "自动"),
+        field(c, "height", "自动"),
+        field(c, "scale", "默认缩放")
+    );
+    let proxy = field(c, "proxy", "直连");
+    let ip = field(net, "ip", "尚未检测");
+    let location = field(net, "region", "");
+    let language = format!(
+        "{}  /  {}",
+        field(net, "language", "自动"),
+        field(net, "timezone", "自动")
+    );
     let details=format!("环境编号    {key}\n分组    {}\n标签    {}\n备注    {}\n\n网络与地区\n代理    {proxy}\n出口 IP    {ip}  {location}\n自动语言 / 时区    {language}\n检测时间    {}\n检测服务    {}\n检测结果    {}\n\n浏览器与指纹\n内核    {kernel}\n模式    {mode}\n种子    {seed}\n平台    {platform}\n品牌    {} {}\n逻辑处理器    {}\n视口 / 缩放    {viewport}\n\n配置原文\n{}",field(c,"group","未分组"),field(c,"tags","无"),field(c,"notes","无"),field(net,"checked","—"),field(net,"provider","ipapi.co"),field(net,"status","启动后自动检测"),field(c,"brand","跟随内核"),field(c,"brandVersion",""),field(c,"cores","跟随内核"),serde_json::to_string_pretty(c).unwrap_or_default());
-    Profile{key:key.into(),label:field(c,"name","未命名").into(),subtitle:subtitle.into(),group_name:group.into(),
-        running:!e["owner"].is_null(),primary:e["default"]==1,pending:e["pendingRestart"]==1,mode:mode.into(),proxy:proxy.into(),recent:clock(&e["last"]),
-        kernel:kernel.into(),seed:seed.into(),platform:platform.into(),language:language.into(),viewport:viewport.into(),details:details.into(),
-        address:ip.into(),region:location.into(),network:field(net,"status","启动后自动检测").into(),checked:field(net,"checked","").into()}
+    Profile {
+        key: key.into(),
+        label: field(c, "name", "未命名").into(),
+        subtitle: subtitle.into(),
+        group_name: group.into(),
+        running: !e["owner"].is_null(),
+        primary: e["default"] == 1,
+        pending: e["pendingRestart"] == 1,
+        mode: mode.into(),
+        proxy: proxy.into(),
+        recent: clock(&e["last"]),
+        kernel: kernel.into(),
+        seed: seed.into(),
+        platform: platform.into(),
+        language: language.into(),
+        viewport: viewport.into(),
+        details: details.into(),
+        address: ip.into(),
+        region: location.into(),
+        network: field(net, "status", "启动后自动检测").into(),
+        checked: field(net, "checked", "").into(),
+    }
 }
-fn model<T:'static+Clone>(rows:Vec<T>)->ModelRc<T>{ModelRc::new(VecModel::from(rows))}
-fn filter(ui:&Monitor,all:&[Profile]){
-    let selected=ui.get_profiles();
-    let old=slint::Model::row_data(&selected,ui.get_selection() as usize).map(|p|p.key);
-    let needle=ui.get_search().trim().to_lowercase();
-    let list=all.iter().filter(|p|{
-        let f=ui.get_filter();
-        (f==0 || (f==1)==p.running) && (needle.is_empty() || [&p.label,&p.key,&p.subtitle,&p.proxy,&p.address,&p.region].iter().any(|s|s.to_lowercase().contains(&needle)))
-    }).cloned().collect::<Vec<_>>();
-    let index=list.iter().position(|p|Some(&p.key)==old.as_ref()).unwrap_or(0);
+fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(rows))
+}
+fn filter(ui: &Monitor, all: &[Profile]) {
+    let selected = ui.get_profiles();
+    let old = slint::Model::row_data(&selected, ui.get_selection() as usize).map(|p| p.key);
+    let needle = ui.get_search().trim().to_lowercase();
+    let list = all
+        .iter()
+        .filter(|p| {
+            let f = ui.get_filter();
+            (f == 0 || (f == 1) == p.running)
+                && (needle.is_empty()
+                    || [
+                        &p.label,
+                        &p.key,
+                        &p.subtitle,
+                        &p.proxy,
+                        &p.address,
+                        &p.region,
+                    ]
+                    .iter()
+                    .any(|s| s.to_lowercase().contains(&needle)))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let index = list
+        .iter()
+        .position(|p| Some(&p.key) == old.as_ref())
+        .unwrap_or(0);
     ui.set_selection(0);
     ui.set_profiles(model(list));
     ui.set_selection(index as i32);
 }
-fn size(n:u64)->String{
-    let mb=n as f64/1048576.;
-    if mb>=1024. {format!("{:.2} GiB",mb/1024.)}else{format!("{mb:.1} MiB")}
+fn size(n: u64) -> String {
+    let mb = n as f64 / 1048576.;
+    if mb >= 1024. {
+        format!("{:.2} GiB", mb / 1024.)
+    } else {
+        format!("{mb:.1} MiB")
+    }
 }
-fn disk_usage(path:&Path)->u64{
-    fs::read_dir(path).into_iter().flatten().filter_map(|e|e.ok()).map(|e|{
-        match e.file_type(){
-            Ok(t) if t.is_dir()=>disk_usage(&e.path()),
-            Ok(t) if t.is_file()=>e.metadata().map(|m|m.len()).unwrap_or(0),
-            _=>0,
+fn disk_usage(path: &Path) -> u64 {
+    fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => disk_usage(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+fn snapshot(sys: &mut System, exe: &Path) -> Result<Value> {
+    let mut s = status()?;
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_cpu()
+            .with_exe(UpdateKind::OnlyIfNotSet),
+    );
+    let mut cpu = 0.;
+    let mut bytes = 0;
+    let mut processes = Vec::new();
+    let dir = root().join("kernels");
+    let cores = std::thread::available_parallelism().map_or(1, usize::from) as f32;
+    for (pid, p) in sys.processes() {
+        if !p
+            .exe()
+            .is_some_and(|path| path == exe || path.starts_with(&dir))
+        {
+            continue;
         }
-    }).sum()
-}
-fn snapshot(sys:&mut System,exe:&Path)->Result<Value>{
-    let mut s=status()?;
-    sys.refresh_processes_specifics(ProcessesToUpdate::All,true,ProcessRefreshKind::nothing().with_memory().with_cpu().with_exe(UpdateKind::OnlyIfNotSet));
-    let mut cpu=0.;
-    let mut bytes=0;
-    let mut processes=Vec::new();
-    let dir=root().join("kernels");
-    let cores=std::thread::available_parallelism().map_or(1,usize::from) as f32;
-    for (pid,p) in sys.processes(){
-        if !p.exe().is_some_and(|path|path==exe || path.starts_with(&dir)){continue;}
-        let load=p.cpu_usage()/cores;
-        cpu+=load;
-        bytes+=p.memory();
+        let load = p.cpu_usage() / cores;
+        cpu += load;
+        bytes += p.memory();
         processes.push(json!({"label":p.name().to_string_lossy(),"pid":pid.as_u32(),"cpu":format!("{load:.1}% CPU"),"memory":size(p.memory())}));
     }
-    processes.sort_by_key(|p|p["pid"].as_u64());
-    s["processes"]=json!(processes);
-    s["memory"]=json!(size(bytes));
-    s["cpu"]=json!(format!("{cpu:.1}%"));
+    processes.sort_by_key(|p| p["pid"].as_u64());
+    s["processes"] = json!(processes);
+    s["memory"] = json!(size(bytes));
+    s["cpu"] = json!(format!("{cpu:.1}%"));
     Ok(s)
 }
-fn render(ui:&Monitor,all:&RefCell<Vec<Profile>>,s:Value){
-    let data=|k:&str|s[k].as_array().map(Vec::as_slice).unwrap_or_default();
-    let mut items=data("environments").iter().map(profile).collect::<Vec<_>>();
-    items.sort_by_key(|p|(!p.primary,!p.running,p.label.to_string()));
+fn render(ui: &Monitor, all: &RefCell<Vec<Profile>>, s: Value) {
+    let data = |k: &str| s[k].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut items = data("environments").iter().map(profile).collect::<Vec<_>>();
+    items.sort_by_key(|p| (!p.primary, !p.running, p.label.to_string()));
     ui.set_total(items.len() as i32);
-    ui.set_running(items.iter().filter(|p|p.running).count() as i32);
+    ui.set_running(items.iter().filter(|p| p.running).count() as i32);
     ui.set_limit(s["settings"]["maxSessions"].as_i64().unwrap_or(1) as i32);
-    *all.borrow_mut()=items;
-    filter(ui,&all.borrow());
+    *all.borrow_mut() = items;
+    filter(ui, &all.borrow());
     ui.set_connected(data("clients").len() as i32);
-    ui.set_memory(field(&s,"memory","—").into());
-    ui.set_cpu(field(&s,"cpu","—").into());
-    ui.set_disk(field(&s,"disk","—").into());
-    ui.set_processes(model(data("processes").iter().map(|p|Entry{label:field(p,"label","").into(),info:format!("PID  {}",p["pid"]).into(),value:field(p,"cpu","").into(),note:field(p,"memory","").into(),..Default::default()}).collect()));
-    ui.set_clients(model(data("clients").iter().map(|p|Entry{label:"MCP 服务进程".into(),info:format!("PID  {}",p["pid"]).into(),value:"已连接".into(),note:clock(&p["connected"]),..Default::default()}).collect()));
-    ui.set_stats(model(data("stats").iter().map(|p|Entry{label:field(p,"tool","").into(),value:format!("{} 次",p["count"]).into(),note:clock(&p["last"]),..Default::default()}).collect()));
-    ui.set_logs(model(data("log").iter().map(|p|{
-        let bad=p["result"]["isError"]==true || p["result"].get("error").is_some_and(|v|!v.is_null());
-        Entry{label:field(p,"tool","").into(),info:format!("ID  {}",field(p,"id","—")).into(),value:if bad{"失败"}else{"成功"}.into(),note:clock(&p["at"]),bad,detail:serde_json::to_string_pretty(p).unwrap_or_default().into()}
-    }).collect()));
+    ui.set_memory(field(&s, "memory", "—").into());
+    ui.set_cpu(field(&s, "cpu", "—").into());
+    ui.set_disk(field(&s, "disk", "—").into());
+    ui.set_processes(model(
+        data("processes")
+            .iter()
+            .map(|p| Entry {
+                label: field(p, "label", "").into(),
+                info: format!("PID  {}", p["pid"]).into(),
+                value: field(p, "cpu", "").into(),
+                note: field(p, "memory", "").into(),
+                ..Default::default()
+            })
+            .collect(),
+    ));
+    ui.set_clients(model(
+        data("clients")
+            .iter()
+            .map(|p| Entry {
+                label: "MCP 服务进程".into(),
+                info: format!("PID  {}", p["pid"]).into(),
+                value: "已连接".into(),
+                note: clock(&p["connected"]),
+                ..Default::default()
+            })
+            .collect(),
+    ));
+    ui.set_stats(model(
+        data("stats")
+            .iter()
+            .map(|p| Entry {
+                label: field(p, "tool", "").into(),
+                value: format!("{} 次", p["count"]).into(),
+                note: clock(&p["last"]),
+                ..Default::default()
+            })
+            .collect(),
+    ));
+    ui.set_logs(model(
+        data("log")
+            .iter()
+            .map(|p| {
+                let bad = p["result"]["isError"] == true
+                    || p["result"].get("error").is_some_and(|v| !v.is_null());
+                Entry {
+                    label: field(p, "tool", "").into(),
+                    info: format!("ID  {}", field(p, "id", "—")).into(),
+                    value: if bad { "失败" } else { "成功" }.into(),
+                    note: clock(&p["at"]),
+                    bad,
+                    detail: serde_json::to_string_pretty(p).unwrap_or_default().into(),
+                }
+            })
+            .collect(),
+    ));
     ui.set_ready(true);
-    ui.set_updated(chrono::Local::now().format("更新于 %H:%M:%S").to_string().into());
+    ui.set_updated(
+        chrono::Local::now()
+            .format("更新于 %H:%M:%S")
+            .to_string()
+            .into(),
+    );
     ui.set_message("".into());
 }
 
-pub fn gui()->Result<()> {
-    let ui=Monitor::new()?;
-    let exe=env::current_exe()?;
+pub fn gui() -> Result<()> {
+    let ui = Monitor::new()?;
+    let exe = env::current_exe()?;
     ui.set_kernel(bundle::VERSION.into());
-    let path=exe.to_string_lossy();
-    ui.set_codex(format!("[mcp_servers.BrowserLite]\ncommand = {}\nargs = [\"--mcp\"]",json!(path)).into());
-    ui.set_claude(serde_json::to_string_pretty(&json!({"mcpServers":{"BrowserLite":{"command":path,"args":["--mcp"]}}}))?.into());
-    let profiles=Rc::new(RefCell::new(Vec::new()));
-    let weak=ui.as_weak();
-    let all=profiles.clone();
-    ui.on_apply_filter(move||{if let Some(w)=weak.upgrade(){filter(&w,&all.borrow())}});
-    let weak=ui.as_weak();
-    let toast=slint::Timer::default();
-    ui.on_copy(move|s|{
-        if let Some(w)=weak.upgrade(){
-            let ok=arboard::Clipboard::new().and_then(|mut cb|cb.set_text(s.to_string())).is_ok();
-            w.set_toast(if ok{"已复制到剪贴板"}else{"剪贴板正忙，请重试"}.into());
-            let hide=w.as_weak();
-            toast.start(slint::TimerMode::SingleShot,Duration::from_secs(2),move||{if let Some(w)=hide.upgrade(){w.set_toast("".into())}});
+    let path = exe.to_string_lossy();
+    ui.set_codex(
+        format!(
+            "[mcp_servers.BrowserLite]\ncommand = {}\nargs = [\"--mcp\"]",
+            json!(path)
+        )
+        .into(),
+    );
+    ui.set_claude(
+        serde_json::to_string_pretty(
+            &json!({"mcpServers":{"BrowserLite":{"command":path,"args":["--mcp"]}}}),
+        )?
+        .into(),
+    );
+    let profiles = Rc::new(RefCell::new(Vec::new()));
+    let weak = ui.as_weak();
+    let all = profiles.clone();
+    ui.on_apply_filter(move || {
+        if let Some(w) = weak.upgrade() {
+            filter(&w, &all.borrow())
         }
     });
-    let (tx,rx)=mpsc::sync_channel(1);
-    ui.on_refresh(move||{let _=tx.try_send(());});
-    let weak=ui.as_weak();
-    let (out,updates)=mpsc::channel();
-    std::thread::spawn(move||{
-        let mut sys=System::new();
-        let mut disk=String::new();
-        let mut at=std::time::Instant::now();
-        let mut prepared=false;
-        loop {
-            let result=(||->Result<Value>{
-                if !prepared {bundle::prepare()?;prepared=true;}
-                let mut s=snapshot(&mut sys,&exe)?;
-                if disk.is_empty()||at.elapsed().as_secs()>=60 {
-                    disk=size(disk_usage(&root()));
-                    at=std::time::Instant::now();
+    let weak = ui.as_weak();
+    let toast = slint::Timer::default();
+    ui.on_copy(move |s| {
+        if let Some(w) = weak.upgrade() {
+            let ok = arboard::Clipboard::new()
+                .and_then(|mut cb| cb.set_text(s.to_string()))
+                .is_ok();
+            w.set_toast(
+                if ok {
+                    "已复制到剪贴板"
+                } else {
+                    "剪贴板正忙，请重试"
                 }
-                s["disk"]=json!(disk);
-                Ok(s)
-            })().map_err(|e|e.to_string());
-            if out.send(result).is_err() || matches!(rx.recv_timeout(Duration::from_secs(5)),Err(mpsc::RecvTimeoutError::Disconnected)){break;}
+                .into(),
+            );
+            let hide = w.as_weak();
+            toast.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_secs(2),
+                move || {
+                    if let Some(w) = hide.upgrade() {
+                        w.set_toast("".into())
+                    }
+                },
+            );
         }
     });
-    let timer=slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated,Duration::from_millis(250),move||{
-        if let (Some(w),Ok(result))=(weak.upgrade(),updates.try_recv()){
-            match result {
-                Ok(s)=>render(&w,&profiles,s),
-                Err(e)=>w.set_message(format!("读取失败，请检查目录权限后刷新。{e}").into())
+    let (tx, rx) = mpsc::sync_channel(1);
+    ui.on_refresh(move || {
+        let _ = tx.try_send(());
+    });
+    let weak = ui.as_weak();
+    let (out, updates) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut sys = System::new();
+        let mut disk = String::new();
+        let mut at = std::time::Instant::now();
+        let mut prepared = false;
+        loop {
+            let result = (|| -> Result<Value> {
+                if !prepared {
+                    bundle::prepare()?;
+                    prepared = true;
+                }
+                let mut s = snapshot(&mut sys, &exe)?;
+                if disk.is_empty() || at.elapsed().as_secs() >= 60 {
+                    disk = size(disk_usage(&root()));
+                    at = std::time::Instant::now();
+                }
+                s["disk"] = json!(disk);
+                Ok(s)
+            })()
+            .map_err(|e| e.to_string());
+            if out.send(result).is_err()
+                || matches!(
+                    rx.recv_timeout(Duration::from_secs(5)),
+                    Err(mpsc::RecvTimeoutError::Disconnected)
+                )
+            {
+                break;
             }
         }
     });
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(250),
+        move || {
+            if let (Some(w), Ok(result)) = (weak.upgrade(), updates.try_recv()) {
+                match result {
+                    Ok(s) => render(&w, &profiles, s),
+                    Err(e) => w.set_message(format!("读取失败，请检查目录权限后刷新。{e}").into()),
+                }
+            }
+        },
+    );
     ui.run()?;
     Ok(())
 }

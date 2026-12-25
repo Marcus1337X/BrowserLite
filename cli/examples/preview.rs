@@ -14,36 +14,105 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_cpu("2.8%".into());
     ui.set_memory("386 MiB".into());
     ui.set_disk("1.2 GiB".into());
-    ui.set_codex("[mcp_servers.BrowserLite]\ncommand = 'C:\\Tools\\BrowserLite.exe'\nargs = ['--mcp']".into());
-    let profiles = ["默认环境", "页面兼容性测试", "资料检索", "开发调试"].iter().enumerate().map(|(i,label)| Profile {
-        key: (120785+i).to_string().into(), label: (*label).into(), subtitle: format!("ID  {}   ·   {}",120785+i,["个人","测试","工作","测试"][i]).into(),
-        address:"203.0.113.20".into(),region:"新加坡".into(),network:"自动匹配成功".into(),checked:"12-25 16:28".into(),primary: i==0, running:i==0, proxy:if i==1 {"127.0.0.1:8080"} else {"直连"}.into(),
-        mode: ["随机指纹","自定义","默认","随机指纹"][i].into(), seed:"1037915489".into(), kernel:"150.0.7871.186".into(),
-        platform:"Windows 11".into(), viewport:"1440 × 900  /  100%".into(), language:"en-SG  /  Asia/Singapore".into(),
-        recent:["12-25 16:28","12-25 09:52","12-23 18:06","尚未使用"][i].into(), ..Default::default()
-    }).collect::<Vec<_>>();
+    ui.set_codex(
+        "[mcp_servers.BrowserLite]\ncommand = 'C:\\Tools\\BrowserLite.exe'\nargs = ['--mcp']"
+            .into(),
+    );
+    let profiles = ["默认环境", "页面兼容性测试", "资料检索", "开发调试"]
+        .iter()
+        .enumerate()
+        .map(|(i, label)| Profile {
+            key: (120785 + i).to_string().into(),
+            label: (*label).into(),
+            subtitle: format!(
+                "ID  {}   ·   {}",
+                120785 + i,
+                ["个人", "测试", "工作", "测试"][i]
+            )
+            .into(),
+            address: "203.0.113.20".into(),
+            region: "新加坡".into(),
+            network: "自动匹配成功".into(),
+            checked: "12-25 16:28".into(),
+            primary: i == 0,
+            running: i == 0,
+            proxy: if i == 1 { "127.0.0.1:8080" } else { "直连" }.into(),
+            mode: ["随机指纹", "自定义", "默认", "随机指纹"][i].into(),
+            seed: "1037915489".into(),
+            kernel: "150.0.7871.186".into(),
+            platform: "Windows 11".into(),
+            viewport: "1440 × 900  /  100%".into(),
+            language: "en-SG  /  Asia/Singapore".into(),
+            recent: ["12-25 16:28", "12-25 09:52", "12-23 18:06", "尚未使用"][i].into(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
     ui.set_profiles(ModelRc::new(VecModel::from(profiles)));
-    let entries=|rows:Vec<(&str,&str,&str,&str)>| ModelRc::new(VecModel::from(rows.into_iter().map(|(label,info,value,note)|Entry{
-        label:label.into(),info:info.into(),value:value.into(),note:note.into(),..Default::default()
-    }).collect::<Vec<_>>()));
-    ui.set_processes(entries(vec![("BrowserLite.exe","PID  4120","0.1% CPU","26 MiB"),("chrome.exe","PID  7120","2.7% CPU","360 MiB")]));
-    ui.set_stats(entries(vec![("agent_browser_open","","12 次","12-25 16:28")]));
-    ui.set_clients(entries(vec![("MCP 客户端","PID  4120","已连接","12-25 16:27")]));
-    ui.set_logs(entries(vec![("agent_browser_open","ID  120785","成功","12-25 16:28")]));
+    let entries = |rows: Vec<(&str, &str, &str, &str)>| {
+        ModelRc::new(VecModel::from(
+            rows.into_iter()
+                .map(|(label, info, value, note)| Entry {
+                    label: label.into(),
+                    info: info.into(),
+                    value: value.into(),
+                    note: note.into(),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>(),
+        ))
+    };
+    ui.set_processes(entries(vec![
+        ("BrowserLite.exe", "PID  4120", "0.1% CPU", "26 MiB"),
+        ("chrome.exe", "PID  7120", "2.7% CPU", "360 MiB"),
+    ]));
+    ui.set_stats(entries(vec![(
+        "agent_browser_open",
+        "",
+        "12 次",
+        "12-25 16:28",
+    )]));
+    ui.set_clients(entries(vec![(
+        "MCP 客户端",
+        "PID  4120",
+        "已连接",
+        "12-25 16:27",
+    )]));
+    ui.set_logs(entries(vec![(
+        "agent_browser_open",
+        "ID  120785",
+        "成功",
+        "12-25 16:28",
+    )]));
     std::fs::create_dir_all("preview")?;
     ui.show()?;
-    let weak=ui.as_weak();
-    let mut i=0;
-    let timer=slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated,std::time::Duration::from_millis(500),move ||{
-        let ui=weak.unwrap();
-        let pixels=ui.window().take_snapshot().unwrap();
-        image::save_buffer(format!("preview/{i}.png"),pixels.as_bytes(),pixels.width(),pixels.height(),image::ColorType::Rgba8).unwrap();
-        i+=1;
-        if i==5 {slint::quit_event_loop().unwrap();}
-        else if i==4 {ui.set_page(0);ui.window().set_size(slint::LogicalSize::new(1000.,620.));}
-        else {ui.set_page(i);}
-    });
+    let weak = ui.as_weak();
+    let mut i = 0;
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(500),
+        move || {
+            let ui = weak.unwrap();
+            let pixels = ui.window().take_snapshot().unwrap();
+            image::save_buffer(
+                format!("preview/{i}.png"),
+                pixels.as_bytes(),
+                pixels.width(),
+                pixels.height(),
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+            i += 1;
+            if i == 5 {
+                slint::quit_event_loop().unwrap();
+            } else if i == 4 {
+                ui.set_page(0);
+                ui.window().set_size(slint::LogicalSize::new(1000., 620.));
+            } else {
+                ui.set_page(i);
+            }
+        },
+    );
     slint::run_event_loop()?;
     Ok(())
 }

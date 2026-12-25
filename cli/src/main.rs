@@ -1988,7 +1988,9 @@ fn main() {
         #[cfg(windows)]
         if std::env::args_os().len() == 1 {
             // Detach the console created by Explorer, never affect MCP stdio.
-            unsafe { windows_sys::Win32::System::Console::FreeConsole(); }
+            unsafe {
+                windows_sys::Win32::System::Console::FreeConsole();
+            }
         }
         if let Err(e) = lite::gui() {
             eprintln!("{e}");

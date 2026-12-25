@@ -61,6 +61,24 @@ jobs:
           PYTHONUTF8: '1'
           ROUNDS: ${{ inputs.cycles }}
         run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" cycles
+      - name: Claude Code MCP health check
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          $env:CLAUDE_CONFIG_DIR=Join-Path $env:RUNNER_TEMP 'bl-claude'
+          $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1'
+          $env:DISABLE_AUTOUPDATER='1'
+          $tools=Join-Path $env:RUNNER_TEMP 'bl-tools'
+          npm install --no-audit --no-fund --prefix $tools '@anthropic-ai/claude-code@2.1.358'
+          if ($LASTEXITCODE) {throw 'Claude Code install failed'}
+          $cli=Join-Path $tools 'node_modules/@anthropic-ai/claude-code/bin/claude.exe'
+          $exe=(Resolve-Path '独立 运行/BrowserLite.exe').Path
+          & $cli --version
+          & $cli mcp add --scope local BrowserLite -- $exe --mcp
+          if ($LASTEXITCODE) {throw 'Claude Code registration failed'}
+          $status=(& $cli mcp list | Out-String)
+          Write-Output $status
+          if ($LASTEXITCODE -or $status -notmatch '(?im)BrowserLite.*Connected') {throw 'Claude Code could not connect'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -10,22 +10,25 @@ export struct Profile {
 export struct Entry { label: string, info: string, value: string, note: string, bad: bool, detail: string }
 component Label inherits Text {
     font-size: 13px;
-    color: #1c2a3c;
+    color: #1a1b1e;
     vertical-alignment: center;
     wrap: no-wrap;
     overflow: elide;
 }
-component Sub inherits Label { color: #627183; font-size: 12px; }
+component Sub inherits Label { color: #585d65; font-size: 12px; }
 component Symbol inherits Label {
     font-family: "Segoe MDL2 Assets";
     font-size: 16px;
     horizontal-alignment: center;
 }
 component Card inherits Rectangle {
-    background: #ffffff;
-    border-color: #dfe5ec;
+    background: #ffffffdf;
+    border-color: #0000000f;
     border-width: 1px;
-    border-radius: 10px;
+    border-radius: 8px;
+    drop-shadow-color: #00000009;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 2px;
 }
 component Action inherits Rectangle {
     in property <string> label;
@@ -34,14 +37,17 @@ component Action inherits Rectangle {
     callback activate();
     height: 30px;
     width: label == "" ? 30px : 99px;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: accent ? #1268ba : #d7dfe7;
-    background: accent ? (tap.has-hover ? #095ba5 : #106fc4) : (tap.has-hover ? #e8f2fc : #ffffff);
+    in property <bool> quiet;
+    border-radius: 5px;
+    border-width: quiet ? 0px : 1px;
+    border-color: accent ? #0064a7 : #00000015;
+    background: accent ? (tap.has-hover ? #1979b8 : #0067b0) : (tap.has-hover ? #00000009 : quiet ? transparent : #ffffffdc);
+    drop-shadow-color: quiet ? transparent : #00000019;
+    drop-shadow-offset-y: 1px;
     opacity: tap.pressed ? 0.72 : 1;
     HorizontalLayout {
         alignment: center; spacing: 7px;
-        Symbol { text: root.glyph; font-size: 14px; color: root.accent ? white : #245780; }
+        Symbol { text: root.glyph; font-size: 14px; color: root.accent ? white : #33383e; }
         if root.label != "": Label { text: root.label; font-size: 13px; color: root.accent ? white : #1d3042; }
     }
     accessible-role: button;
@@ -54,13 +60,14 @@ component Nav inherits Rectangle {
     in property <string> glyph;
     in property <bool> current;
     callback chosen();
-    height: 54px;
-    border-radius: 10px;
-    background: current ? #155ccd : tap.has-hover ? #314765 : transparent;
+    height: 53px;
+    border-radius: 5px;
+    background: current ? #ffffffb8 : tap.has-hover ? #ffffff82 : transparent;
+    if current: Rectangle { x: 0px; width: 3px; height: 21px; border-radius: 1.5px; background: #0067b0; }
     VerticalLayout {
         padding-top: 7px; padding-bottom: 6px; spacing: 3px;
-        Symbol { text: root.glyph; font-size: 17px; color: root.current ? white : #cadef4; }
-        Sub { text: root.label; horizontal-alignment: center; color: root.current ? white : #c8d7e7; }
+        Symbol { text: root.glyph; font-size: 18px; color: root.current ? #0067b0 : #343c49; }
+        Sub { text: root.label; horizontal-alignment: center; color: root.current ? #004e90 : #30343a; }
     }
     accessible-role: button;
     accessible-label: label;
@@ -71,16 +78,16 @@ component Pair inherits HorizontalLayout {
     in property <string> caption;
     in property <string> value;
     spacing: 6px;
-    Sub { width: 72px; text: root.caption; }
+    Sub { width: 80px; text: root.caption; }
     Label { text: root.value; font-size: 12px; horizontal-stretch: 1; }
 }
 component Filter inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     callback choose();
-    width: caption.preferred-width + 8px; height: 32px;
-    caption := Label { text: root.label; horizontal-alignment: center; font-weight: root.selected ? 600 : 400; color: root.selected ? #0068ba : #596b7e; }
-    Rectangle { width: parent.width; height: 3px; y: parent.height - self.height; background: root.selected ? #0074cc : tap.has-hover ? #bcccdc : transparent; border-radius: 2px; }
+    width: caption.preferred-width + 12px; height: 32px;
+    caption := Label { text: root.label; horizontal-alignment: center; font-weight: root.selected ? 600 : 400; color: root.selected ? #11181f : #474c54; }
+    Rectangle { width: 22px; height: 3px; y: parent.height - self.height; background: root.selected ? #0067b0 : tap.has-hover ? #99a8b9 : transparent; border-radius: 2px; }
     tap := TouchArea { clicked => { root.choose(); } mouse-cursor: pointer; }
 }
 component Dot inherits Rectangle {
@@ -114,14 +121,16 @@ component Metric inherits Card {
 component ProfileLine inherits Rectangle {
     in property <Profile> item;
     in property <bool> header;
+    in property <int> row;
     in property <bool> selected;
     callback inspect();
     callback select-row();
     callback copy-id();
     height: header ? 28px : 45px;
-    background: header ? #f6f8fb : selected ? #edf5ff : hover.has-hover ? #f6faff : white;
-    Rectangle { height: 1px; y: parent.height - 1px; background: #e9edf2; }
-    if selected: Rectangle { x: 0px; width: 3px; height: 30px; border-radius: 2px; background: #1173c9; }
+    border-radius: 5px;
+    background: header ? transparent : selected ? #e4f0ff : hover.has-hover ? #00000009 : transparent;
+    if header: Rectangle { height: 1px; y: parent.height - 1px; background: #00000010; }
+    if selected: Rectangle { x: 0px; width: 3px; height: 21px; border-radius: 1.5px; background: #0067b0; }
     hover := TouchArea { enabled: !root.header; clicked => { root.select-row(); } double-clicked => { root.inspect(); } }
     HorizontalLayout {
         padding-left: 10px; padding-right: 8px; spacing: 6px;
@@ -129,17 +138,22 @@ component ProfileLine inherits Rectangle {
             min-width: 150px; horizontal-stretch: 1; spacing: 10px;
             if root.header: Sub { text: "环境名称 / 编号"; }
             if !root.header: Rectangle {
-                width: 34px;
-                Rectangle { width: 34px; height: 34px; border-radius: 9px;
-                background: root.item.running ? #d9f3ea : #e3edfb;
-                Symbol { text: "\u{E774}"; font-size: 17px; color: root.item.running ? #087554 : #2669af; } }
+                width: 30px;
+                Rectangle {
+                    width: 30px; height: 30px; border-radius: 15px;
+                    background: mod(root.row,4) == 0 ? @linear-gradient(140deg,#39cbff,#1864db 72%,#394cc9)
+                        : mod(root.row,4) == 1 ? @linear-gradient(140deg,#9e8afa,#6654d9)
+                        : mod(root.row,4) == 2 ? @linear-gradient(140deg,#39d1b6,#008579)
+                        : @linear-gradient(140deg,#ffaf65,#d55c26);
+                    Symbol { text: root.item.primary ? "\u{E774}" : "\u{E77B}"; font-size: 16px; color: white; }
+                }
             }
             if !root.header: VerticalLayout {
                 alignment: center; spacing: 3px;
                 HorizontalLayout {
                     spacing: 6px;
                     Label { text: root.item.label; font-weight: 600; max-width: 134px; }
-                    if root.item.primary: Sub { text: "默认"; color: #1564ae; }
+                    if root.item.primary: Sub { text: "默认"; color: #005da1; }
                     Rectangle { horizontal-stretch: 1; }
                 }
                 Sub { text: root.item.subtitle; height: 18px; }
@@ -147,22 +161,33 @@ component ProfileLine inherits Rectangle {
         }
         HorizontalLayout {
             width: 68px; spacing: 5px;
-            if root.header: Sub { text: "状态"; }
-            if !root.header: Rectangle { width: 8px; Dot { on: root.item.running; } }
-            if !root.header: Label {
-                text: root.item.pending ? "待重启" : root.item.running ? "运行中" : "未运行";
-                color: root.item.pending ? #976005 : root.item.running ? #117648 : #586a7e;
-                font-size: 13px;
+            if root.header: Sub { text: "状态"; horizontal-alignment: center; }
+            if !root.header: Rectangle {
+                width: 65px;
+                Rectangle {
+                    height: 22px; border-radius: 11px;
+                    background: root.item.pending ? #fff1d4 : root.item.running ? #d5f3e5 : #edf0f4;
+                    HorizontalLayout {
+                        alignment: center; spacing: 5px;
+                        Rectangle { width: 6px; Rectangle { width: 6px; height: 6px; border-radius: 3px;
+                            background: root.item.pending ? #b56b06 : root.item.running ? #118457 : #848e9a; } }
+                        Label {
+                            text: root.item.pending ? "待重启" : root.item.running ? "运行中" : "未运行";
+                            color: root.item.pending ? #895203 : root.item.running ? #006342 : #4b5561;
+                            font-size: 12px;
+                        }
+                    }
+                }
             }
         }
         VerticalLayout {
-            width: 101px; alignment: center; spacing: 3px;
+            width: 99px; alignment: center; spacing: 3px;
             if root.header: Sub { text: "指纹 / 内核"; }
             if !root.header: Label { text: root.item.mode; font-size: 13px; }
             if !root.header: Sub { text: root.item.kernel; }
         }
         VerticalLayout {
-            width: 112px; alignment: center; spacing: 3px;
+            width: 107px; alignment: center; spacing: 3px;
             if root.header: Sub { text: "出口 IP / 地区"; }
             if !root.header: Label { text: root.item.address; font-size: 13px; }
             if !root.header: Sub { text: root.item.region == "" ? root.item.proxy : root.item.region; }
@@ -175,7 +200,7 @@ component ProfileLine inherits Rectangle {
         HorizontalLayout {
             width: 81px; spacing: 5px;
             if root.header: Sub { text: "操作"; horizontal-alignment: center; }
-            if !root.header: Rectangle { width: 34px; Action { glyph: "\u{E8C8}"; accessible-label: "复制编号"; activate => { root.copy-id(); } } }
+            if !root.header: Rectangle { width: 34px; Action { quiet: true; glyph: "\u{E8C8}"; accessible-label: "复制编号"; activate => { root.copy-id(); } } }
             if !root.header: Rectangle {
                 width: 42px;
                 Label { text: "详情"; color: #0869bb; font-size: 13px; horizontal-alignment: center; }
@@ -220,7 +245,7 @@ export component Monitor inherits Window {
     preferred-height: 476px;
     min-width: 760px;
     min-height: 462px;
-    background: #eff4fa;
+    background: @linear-gradient(128deg, #e1edfc 0%, #f4f6fa 34%, #f2f4f8 67%, #e7edf9 100%);
     default-font-family: "Microsoft YaHei UI";
     default-font-size: 14px;
     in property <bool> ready;
@@ -262,15 +287,16 @@ export component Monitor inherits Window {
     HorizontalLayout {
         Rectangle {
             width: 66px;
-            background: #142741;
+            background: @linear-gradient(165deg, #d3e8ff85, #ebeaf972, #d2e9f945);
             VerticalLayout {
                 padding: 7px; spacing: 5px;
                 Rectangle {
-                    height: 55px;
+                    height: 47px;
                     Rectangle {
-                        width: 32px; height: 32px; border-radius: 9px; background: #2072ec;
-                        Rectangle { x: 7px; y: 7px; width: 18px; height: 13px; border-width: 2px; border-color: white; border-radius: 3px; }
-                        Rectangle { x: 10px; y: 13px; width: 15px; height: 11px; background: #7de9e3; border-radius: 3px; }
+                        width: 32px; height: 32px; border-radius: 8px;
+                        background: @linear-gradient(145deg, #3fbff9, #1365df 58%, #4836c8);
+                        Rectangle { x: 5px; y: 6px; width: 19px; height: 15px; border-width: 1.5px; border-color: #ffffffeb; border-radius: 3px; }
+                        Rectangle { x: 10px; y: 12px; width: 17px; height: 14px; background: @linear-gradient(145deg, #ffffff, #6df8f1); border-radius: 3px; }
                     }
                 }
                 Nav { label: "环境"; glyph: "\u{E71D}"; current: root.page == 0; chosen => { root.page = 0; } }
@@ -278,19 +304,18 @@ export component Monitor inherits Window {
                 Nav { label: "MCP"; glyph: "\u{E703}"; current: root.page == 2; chosen => { root.page = 2; } }
                 Nav { label: "日志"; glyph: "\u{E81C}"; current: root.page == 3; chosen => { root.page = 3; } }
                 Rectangle { vertical-stretch: 1; }
-                Symbol { height: 24px; text: "\u{E72E}"; color: #a8bfd8; }
-                Sub { text: "本机"; height: 20px; horizontal-alignment: center; color: #a8bfd8; }
+                Symbol { height: 24px; text: "\u{E72E}"; color: #555e6a; }
+                Sub { text: "本机"; height: 20px; horizontal-alignment: center; color: #555e6a; }
                 Rectangle { height: 4px; }
             }
         }
         Rectangle {
-            background: #f8fafc;
-            Rectangle { x: 0; width: 1px; background: #e1e7ef; }
+            background: transparent;
             VerticalLayout {
-                padding-left: 12px; padding-right: 12px; padding-top: 9px; spacing: 6px;
+                padding-left: 10px; padding-right: 14px; padding-top: 10px; spacing: 6px;
                 HorizontalLayout {
-                    height: 36px; spacing: 10px;
-                    Label { text: ["浏览器环境","运行概览","MCP 连接","操作日志"][root.page]; font-weight: 700; font-size: 20px; horizontal-stretch: 1; }
+                    height: 36px; spacing: 8px;
+                    Label { text: ["浏览器环境","运行概览","MCP 连接","操作日志"][root.page]; font-weight: 600; font-size: 20px; horizontal-stretch: 1; }
                     if root.page == 0: LineEdit {
                         width: 204px; height: 32px; placeholder-text: "搜索名称、编号或 IP";
                         text <=> root.search;
@@ -309,7 +334,7 @@ export component Monitor inherits Window {
                 if root.page == 0: VerticalLayout {
                     spacing: 8px;
                     HorizontalLayout {
-                        height: 32px; spacing: 18px;
+                        height: 32px; spacing: 14px;
                         for tab[i] in ["全部  " + root.total,"运行中  " + root.running,"未运行  " + (root.total - root.running)]: Filter {
                             label: tab; selected: root.filter == i;
                             choose => { root.filter = i; root.apply-filter(); }
@@ -320,7 +345,7 @@ export component Monitor inherits Window {
                     Card {
                         vertical-stretch: 1;
                         VerticalLayout {
-                            padding: 1px;
+                            padding-left: 5px; padding-right: 5px; padding-bottom: 3px;
                             ProfileLine { header: true; }
                             if root.profiles.length == 0: VerticalLayout {
                                 alignment: center; spacing: 8px;
@@ -331,7 +356,7 @@ export component Monitor inherits Window {
                             if root.profiles.length > 0: ScrollView {
                                 VerticalLayout {
                                     for profile[i] in root.profiles: ProfileLine {
-                                        item: profile; selected: root.selection == i;
+                                        item: profile; row: i; selected: root.selection == i;
                                         select-row => { root.selection = i; }
                                         copy-id => { root.copy(profile.key); }
                                         inspect => { root.selection = i; root.facts = profile.facts; root.inspect(profile.label + "   /   " + profile.key,profile.details); }
@@ -345,7 +370,7 @@ export component Monitor inherits Window {
                         Card {
                             min-width: 0px; preferred-width: 1px; horizontal-stretch: 1;
                             VerticalLayout {
-                                padding: 9px; spacing: 1px;
+                                padding-top: 8px; padding-bottom: 8px; padding-left: 14px; padding-right: 12px; spacing: 1px;
                                 HorizontalLayout {
                                     height: 22px; spacing: 7px;
                                     Symbol { text: "\u{E977}"; color: #1464cd; }
@@ -361,7 +386,7 @@ export component Monitor inherits Window {
                         Card {
                             min-width: 0px; preferred-width: 1px; horizontal-stretch: 1;
                             VerticalLayout {
-                                padding: 9px; spacing: 1px;
+                                padding-top: 8px; padding-bottom: 8px; padding-left: 14px; padding-right: 12px; spacing: 1px;
                                 HorizontalLayout {
                                     height: 22px; spacing: 7px;
                                     Symbol { text: "\u{E774}"; color: #008676; }
@@ -426,10 +451,10 @@ export component Monitor inherits Window {
         }
     }
     if root.dialog-title != "": Rectangle {
-        background: #440e2036;
+        background: #4d11141c;
         TouchArea { clicked => { root.dialog-title = ""; } }
         Card {
-            width: min(680px, root.width - 64px); height: root.height - 44px;
+            background: #fcfcfc; width: min(600px, root.width - 64px); height: root.height - 44px;
             TouchArea {}
             VerticalLayout {
                 padding: 12px; spacing: 8px;
@@ -440,7 +465,7 @@ export component Monitor inherits Window {
                 if root.facts.length > 0: ScrollView {
                     VerticalLayout {
                         for item in root.facts: Rectangle {
-                            background: item.section ? #edf4ff : white;
+                            background: item.section ? #edf3fa : transparent; border-radius: 4px;
                             height: item.section ? 29px : max(27px, content.preferred-height + 7px);
                             Rectangle { y: parent.height - 1px; height: 1px; background: #ecf0f4; }
                             Label { x: 12px; width: 135px; text: item.caption; font-size: 13px;

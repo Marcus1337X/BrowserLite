@@ -64,7 +64,7 @@ fn profile(e: &Value) -> Profile {
         field(net, "language", "自动"),
         field(net, "timezone", "自动")
     );
-    let details=format!("环境编号    {key}\n分组    {}\n标签    {}\n备注    {}\n\n网络与地区\n代理    {proxy}\n出口 IP    {ip}  {location}\n自动语言 / 时区    {language}\n检测时间    {}\n检测服务    {}\n检测结果    {}\n\n浏览器与指纹\n内核    {kernel}\n模式    {mode}\n种子    {seed}\n平台    {platform}\n品牌    {} {}\n逻辑处理器    {}\n视口 / 缩放    {viewport}\n\n配置原文\n{}",field(c,"group","未分组"),field(c,"tags","无"),field(c,"notes","无"),field(net,"checked","—"),field(net,"provider","ipapi.co"),field(net,"status","启动后自动检测"),field(c,"brand","跟随内核"),field(c,"brandVersion",""),field(c,"cores","跟随内核"),serde_json::to_string_pretty(c).unwrap_or_default());
+    let details=format!("环境编号    {key}\n分组    {}\n标签    {}\n备注    {}\n\n网络与地区\n代理    {proxy}\n出口 IP    {ip}  {location}\n自动语言 / 时区    {language}\n检测时间    {}\n检测服务    {}\n检测结果    {}\n\n浏览器与指纹\n内核    {kernel}\n模式    {mode}\n种子    {seed}\n平台    {platform}\n品牌    {} {}\n逻辑处理器    {}\n视口 / 缩放    {viewport}\n\n配置原文\n{}",field(c,"group","未分组"),field(c,"tags","无"),field(c,"notes","无"),field(net,"checked","—"),field(net,"provider","ipwho.is"),field(net,"status","启动后自动检测"),field(c,"brand","跟随内核"),field(c,"brandVersion",""),field(c,"cores","跟随内核"),serde_json::to_string_pretty(c).unwrap_or_default());
     Profile {
         key: key.into(),
         label: field(c, "name", "未命名").into(),

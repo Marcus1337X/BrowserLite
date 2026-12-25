@@ -63,7 +63,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         if self.path=="/exit-test":
             self.send_header("Content-Type","application/json")
             self.end_headers()
-            self.wfile.write(b'{"ip":"203.0.113.8","country_code":"JP","city":"Tokyo","timezone":"Asia/Tokyo","languages":"ja,en"}')
+            self.wfile.write(b'{"ip":"203.0.113.8","country_code":"JP","city":"Tokyo","timezone":{"id":"Asia/Tokyo"}}')
             return
         if self.path in ("/tiny-text","/tiny-binary"):
             binary=self.path=="/tiny-binary"

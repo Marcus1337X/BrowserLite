@@ -18,6 +18,20 @@ args = ["--mcp"]
 
 使用 agent_browser_open 导航，其他环境通过 session 传入六位编号字符串。使用 agent_browser_close 关闭。通过 list 查看配置，edit 修改配置，copy 复制配置到新编号，default 切换默认，log 获取操作序号，replay 的 steps 传入操作序号数组。回放会重复实际网页操作。export 与 import 仅传递配置，不包含浏览器数据。
 
+## 只读环境监视器
+
+双击打开后默认显示环境列表。名称、六位编号、分组、标签、代理、出口 IP 和地区均可搜索。运行状态与默认标记相互独立。最近使用按浏览器操作日志显示本地时间。点选一行查看摘要，点击详情查看全部配置，复制按钮只复制当前行编号。新建和编辑仍由 MCP 执行。环境可选字段包括 `group`、`tags`（字符串数组）和 `notes`。
+
+运行概览按应用和内核目录归集进程。CPU 根据采样间隔计算，首次采样可能显示零，工作集相加包含共享页。磁盘统计约每分钟更新，其余数据约每五秒刷新。MCP 页面提供 Codex 和 Claude Code 的配置复制，日志页可查看最近 50 条操作和结果详情。界面与剪贴板内容可能包含代理、出口 IP 和其他敏感字段。
+
+## 自动语言与时区
+
+环境启动时，浏览器通过自身网络访问 [ipapi.co](https://ipapi.co/api/) 的 HTTPS JSON 接口。检测请求禁用凭据与缓存，服务方会看到该请求的出口 IP。仅打开只读窗口不会触发网络检测。浏览器进程内复用本次检测结果，切换代理后用 restart 重启环境。分流或轮换代理可能让其他网站看到不同出口。
+
+语言取返回列表中的第一种语言并配合国家代码，时区取服务返回的 IANA 标识。IP 提供地区估计，无法推断个人语言偏好。检测超时或失败会显示原因，沿用内核默认值，不会改走另一条直连线路重试。自动检测不修改 Windows 设置，不授予网页定位权限。旧环境的 language、locale、timezone 配置在首次准备时移除，创建、导入和编辑不再接受这些字段。
+
+环境打开后，使用 browserlite 的 `{"action":"network_test"}` 查看 network 最近检测结果与 observed 当前页面实际读取的语言和时区。可通过 id 指定环境。当前客户端没有打开对应浏览器时 observed 为 null。需要重新检测时运行 `{"action":"restart","url":"about:blank"}`，再调用 network_test。
+
 ## 验证范围
 
 在 GitHub Actions 的 Windows x64 工作流选择分支运行。成功后下载 Artifacts，解压并核对 zip.sha256。[验收记录](https://github.com/Marcus1337X/BrowserLite/blob/main/docs/验收记录.md) 列出对应版本、校验值和未覆盖场景。托管运行器的资源限制不能代表低配整机长期运行表现。

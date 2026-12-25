@@ -1,0 +1,31 @@
+name: Monitor preview
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  monitor:
+    runs-on: windows-2022
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: target
+          key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
+          restore-keys: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+      - run: cargo build --locked --bin BrowserLite
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: target
+          key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
+      - if: hashFiles('cli/ui/monitor.slint') != ''
+        run: cargo run --locked --example preview
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('preview/*.png') != ''
+        with:
+          name: monitor-preview
+          path: preview/*.png

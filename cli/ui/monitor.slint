@@ -213,7 +213,7 @@ component Records inherits Card {
 }
 
 export component Monitor inherits Window {
-    title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  只读监视器";
+    title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  环境监视器";
     preferred-width: 846px;
     preferred-height: 520px;
     min-width: 760px;
@@ -250,6 +250,7 @@ export component Monitor inherits Window {
     private property <Profile> current: profiles[selection];
     callback copy(string);
     callback refresh();
+    callback regenerate(string);
     callback apply-filter();
     public function inspect(heading: string, detail: string) {
         dialog-title = heading;
@@ -275,7 +276,7 @@ export component Monitor inherits Window {
                 Nav { label: "日志"; glyph: "\u{E81C}"; current: root.page == 3; chosen => { root.page = 3; } }
                 Rectangle { vertical-stretch: 1; }
                 Symbol { height: 24px; text: "\u{E72E}"; color: #a8bfd8; }
-                Sub { text: "只读"; height: 20px; horizontal-alignment: center; color: #a8bfd8; }
+                Sub { text: "本机"; height: 20px; horizontal-alignment: center; color: #a8bfd8; }
                 Rectangle { height: 4px; }
             }
         }
@@ -291,6 +292,10 @@ export component Monitor inherits Window {
                         width: 228px; height: 32px; placeholder-text: "搜索名称、编号或 IP";
                         text <=> root.search;
                         edited(text) => { root.apply-filter(); }
+                    }
+                    if root.page == 0 && root.profiles.length > 0: Action {
+                        glyph: "\u{E8B1}"; label: "随机指纹"; accent: true;
+                        activate => { root.regenerate(root.current.key); }
                     }
                     Action { glyph: "\u{E72C}"; accessible-label: "刷新"; activate => { root.refresh(); } }
                 }
@@ -439,7 +444,7 @@ export component Monitor inherits Window {
         }
     }
     if root.toast != "": Rectangle {
-        y: parent.height - 75px; width: 260px; height: 42px; background: #163650; border-radius: 8px;
+        y: parent.height - 75px; width: 370px; height: 42px; background: #163650; border-radius: 8px;
         Label { color: white; text: root.toast; horizontal-alignment: center; }
     }
 }

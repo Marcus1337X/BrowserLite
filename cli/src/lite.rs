@@ -29,12 +29,13 @@ fn db(dir: &Path) -> Result<Connection> {
  CREATE TABLE IF NOT EXISTS debugging(env INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO settings VALUES ('maxSessions',1),('idleMs',300000),('pageSize',50),('previewBytes',65536),('warningBytes',268435456);")?;
+    c.execute("UPDATE settings SET value=1 WHERE key='maxSessions' AND value!=1",[])?;
     c.execute_batch(events::SCHEMA)?;
     Ok(c)
 }
 
 pub fn schema() -> Value {
-    json!({"name":"browserlite","description":"Manage persistent environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; restart for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
+    json!({"name":"browserlite","description":"Manage persistent environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; restart for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log and replay are scoped to the selected environment. Only one environment may run at once. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
  "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","network_test","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
  "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,width,height,scale,proxy"},
  "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
@@ -158,10 +159,14 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
     match op{
  "list"=>return list(c),
- "log"=>return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',json(result)) FROM log WHERE seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?)),
+ "log"=>{
+ let (id,_)=select(c,a)?.ok_or("environment not found")?;
+ return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',CASE WHEN tool='browserlite' THEN json_object('isError',json_extract(result,'$.isError')) ELSE json(result) END) FROM log WHERE id={id} AND seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?))
+ },
  "kernel_import"|"kernel_remove"=>return kernel(c,dir,a,op=="kernel_remove"),
  "settings"=>{
  for(k,v)in a["config"].as_object().ok_or("config required")?{
+ if k=="maxSessions" && *v!=1 {return Err("同时只允许使用一个环境".into())}
  let val=v.as_i64().filter(|x|*x>0).ok_or("positive integer required")?;
  if c.execute("UPDATE settings SET value=?1 WHERE key=?2",params![val,k])?!=1{return Err("unknown setting".into())}
  }
@@ -217,9 +222,14 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
                 }
                 cfg.as_object_mut().unwrap().extend(patch.clone())
             }
-            if op == "regenerate" {
+            if op == "regenerate" || (op=="copy" && cfg["mode"]=="random"){
                 cfg["mode"] = json!("random");
-                cfg["seed"] = Value::Null;
+                loop {
+                    let seed=number().max(1);
+                    if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE json_extract(cfg,'$.seed')=?1 OR json_extract(active,'$.seed')=?1)",[seed],|r|r.get::<_,bool>(0))? {
+                        cfg["seed"]=json!(seed);break;
+                    }
+                }
             }
             match cfg["mode"].as_str() {
                 Some("random") if cfg["seed"].is_null() => cfg["seed"] = json!(number().max(1)),

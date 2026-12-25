@@ -15,6 +15,11 @@ if ($LASTEXITCODE -or $r.Count -ne 5 -or !$r[0].result.protocolVersion -or 'brow
 $ids=@(2,3 | ForEach-Object {($r[$_].result.content[0].text | ConvertFrom-Json).id})
 if ($ids[0] -eq $ids[1] -or ($ids -notmatch '^\d{6}$')){throw 'Environment smoke failed'}
 $r|ConvertTo-Json -Depth 80 | Set-Content smoke.json
+$archive=Join-Path $env:RUNNER_TEMP 'chromium.zip'
+Invoke-WebRequest 'https://github.com/adryfish/fingerprint-chromium/releases/download/150.0.7871.186/ungoogled-chromium_150.0.7871.186-1.1_windows_x64.zip' -OutFile $archive
+if ((Get-FileHash $archive).Hash -ne '4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03'){throw 'Chromium digest mismatch'}
+python scripts/browser-smoke.py $exe $archive | Tee-Object -FilePath tests.log -Append
+if ($LASTEXITCODE){throw 'Chromium integration failed'}
 $zip='BrowserLite-windows-x64.zip'
 Compress-Archive -LiteralPath (Get-ChildItem $stage -File).FullName -DestinationPath $zip
 "$((Get-FileHash $zip).Hash.ToLowerInvariant())  $zip" | Tee-Object -FilePath "$zip.sha256"

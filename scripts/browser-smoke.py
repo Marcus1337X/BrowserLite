@@ -1,0 +1,70 @@
+"""Run only on the hosted Windows runner with the staged BrowserLite.exe."""
+import http.server
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
+exe = Path(sys.argv[1])
+archive = Path(sys.argv[2])
+version = "150.0.7871.186"
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"<title>BrowserLiteFixture</title><button>Ready</button>")
+
+
+def check_har(path):
+    entries = json.loads(path.read_text(encoding="utf-8"))["log"]["entries"]
+    assert any(e["request"]["url"] == url for e in entries), entries
+
+
+with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    har = exe.parent / "data" / "mcp.har"
+    commands = [
+        ("browserlite", dict(action="kernel_import", version=version, path=str(archive))),
+        ("browserlite", dict(action="edit", config=dict(kernel=version))),
+        ("agent_browser_open", dict(url="about:blank")),
+        ("agent_browser_network_har_start", {}),
+        ("agent_browser_open", dict(url=url)),
+        ("agent_browser_snapshot", {}),
+        ("agent_browser_network_har_stop", dict(path=str(har))),
+        ("agent_browser_close", {}),
+    ]
+    lines = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
+                             params=dict(name=name, arguments=args)))
+             for i, (name, args) in enumerate(commands, 1)]
+    result = subprocess.run([exe, "--mcp"], input="\n".join(lines)+"\n",
+                            capture_output=True, encoding="utf-8", timeout=180, check=True)
+    replies = [json.loads(line) for line in result.stdout.splitlines()]
+    assert len(replies) == len(commands), result.stderr
+    for i, reply in enumerate(replies, 1):
+        assert reply["id"] == i and "result" in reply and not reply["result"].get("isError"), reply
+    assert "Ready" in str(replies[5])
+    check_har(har)
+    print("MCP navigation, snapshot, HAR and close passed")
+    chrome, = (exe.parent / "data" / "kernels").rglob("chrome.exe")
+    env = dict(os.environ, AGENT_BROWSER_EXECUTABLE_PATH=str(chrome),
+               AGENT_BROWSER_SOCKET_DIR=str(exe.parent / "data" / "sessions"))
+    def cli(*args):
+        return subprocess.check_output([exe, "--session", "fixture", *args], env=env, timeout=60)
+    har = har.with_name("cli.har")
+    try:
+        cli("open", "about:blank")
+        cli("network", "har", "start")
+        cli("open", url)
+        assert b"Ready" in cli("snapshot")
+        cli("network", "har", "stop", str(har))
+        check_har(har)
+    finally:
+        cli("close")
+    print("CLI navigation, snapshot, HAR and close passed")
+    server.shutdown()

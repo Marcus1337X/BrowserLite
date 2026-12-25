@@ -89,7 +89,7 @@ fn manage(c:&Connection,dir:&Path,a:&Value)->Result<Value>{
  let op=a["action"].as_str().ok_or("action required")?;
  match op{
  "list"=>return list(c),
- "log"=>return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',json(result)) FROM log WHERE seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?))),
+ "log"=>return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',json(result)) FROM log WHERE seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?)),
  "kernel_import"|"kernel_remove"=>return kernel(c,dir,a,op=="kernel_remove"),
  "settings"=>{
  for(k,v)in a["config"].as_object().ok_or("config required")?{

@@ -130,6 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else if i == 6 {
                 ui.set_dialog_title("".into());
             } else if i == 5 {
+                ui.set_showing_profile(true);
                 ui.set_dialog_body(first.details.clone());
                 ui.set_dialog_title("默认环境   /   120785".into());
             } else if i == 4 {

@@ -1,0 +1,63 @@
+name: Windows functional acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Successful Windows x64 run ID
+        required: true
+      large:
+        type: boolean
+        description: Include 300 MiB upload and download
+        default: true
+      cycles:
+        type: number
+        description: Lifecycle repetitions
+        default: 20
+permissions:
+  contents: read
+  actions: read
+jobs:
+  acceptance:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build }}
+          name: BrowserLite-windows-x64
+          path: dist
+      - name: Verify package and isolate single EXE
+        shell: pwsh
+        run: |
+          $p='dist/BrowserLite-windows-x64.zip'
+          if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
+          Expand-Archive $p -DestinationPath dist/package
+          New-Item -ItemType Directory '独立 运行'
+          Copy-Item dist/package/BrowserLite.exe '独立 运行/'
+          Get-FileHash '独立 运行/BrowserLite.exe'
+          python -m pip install psutil --disable-pip-version-check
+      - name: Offline provisioning and browser scenarios
+        env:
+          PYTHONUTF8: '1'
+        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" browser
+      - name: Body capture and round trip
+        if: always() && !cancelled()
+        env:
+          PYTHONUTF8: '1'
+          LARGE: ${{ inputs.large }}
+        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" transfer
+      - name: Lifecycle and orphan check
+        if: always() && !cancelled()
+        env:
+          PYTHONUTF8: '1'
+          ROUNDS: ${{ inputs.cycles }}
+        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" cycles
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acceptance-results
+          path: results/*.json

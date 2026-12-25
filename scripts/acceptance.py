@@ -1,0 +1,369 @@
+"""Hosted Windows only. Exercise a packaged EXE against a loopback fixture."""
+import base64
+import hashlib
+import http.server
+import itertools
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+import traceback
+
+import psutil
+
+exe = Path(sys.argv[1]).resolve()
+suite = sys.argv[2]
+reports = Path("results")
+reports.mkdir(exist_ok=True)
+tests = []
+calls = itertools.count(1)
+MiB = 1024 * 1024
+upload_hash = {}
+sample = bytes(range(256)) * 256
+
+
+def block(n):
+    return b"a" * 65536 if n == 8 else sample
+
+
+class Fixture(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/ws":
+            key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            self.send_response_only(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
+            self.end_headers()
+            self.wfile.write(b"\x81\x05hello")
+            time.sleep(0.5)
+            return
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/page")
+            self.end_headers()
+            return
+        self.send_response(200)
+        if self.path.startswith("/body/"):
+            n = int(self.path.split("/")[-1])
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            packet = b"10000\r\n" + block(n) + b"\r\n"
+            for _ in range(n * 16):
+                self.wfile.write(packet)
+                time.sleep(0.002)
+            self.wfile.write(b"0\r\n\r\n")
+            return
+        if self.path == "/sse":
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b"id: 1\ndata: green\n\n")
+            return
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"""<!doctype html><title>BrowserLite</title>
+<button id="dialog" onclick="alert('fixture');document.title='accepted'">Dialog</button>
+<div draggable="true" id="source" ondragstart="event.dataTransfer.setData('text/plain','fixture')">Drag me</div>
+<div id="drop" ondragover="event.preventDefault()" ondrop="event.preventDefault();this.textContent='dropped'">Drop here</div>
+<input type="file" id="file">
+<script>
+setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<input id="dynamic">'),350)
+window.runProbe=function(){
+  window.probe=17;
+  window.probe++;
+}
+</script>""")
+
+    def do_POST(self):
+        n = int(self.path.split("/")[-1])
+        remaining = int(self.headers["Content-Length"])
+        h = hashlib.sha256()
+        while remaining:
+            b = self.rfile.read(min(65536,remaining))
+            if not b:
+                break
+            h.update(b)
+            remaining -= len(b)
+        upload_hash[n] = h.hexdigest()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"posted")
+
+
+def check(label, fn):
+    print("RUN", label)
+    start = time.monotonic()
+    row = {"name":label}
+    try:
+        row["data"] = fn()
+        row["passed"] = True
+    except Exception:
+        row["passed"] = False
+        row["error"] = traceback.format_exc()[-3000:]
+        print(row["error"])
+    row["seconds"] = round(time.monotonic()-start, 3)
+    tests.append(row)
+    (reports / (suite+".json")).write_text(json.dumps(tests, ensure_ascii=False, indent=2), encoding="utf8")
+    print("PASS" if row["passed"] else "FAIL", label, row["seconds"])
+
+
+def rpc(method, params):
+    i=next(calls)
+    proc.stdin.write(json.dumps(dict(id=i,jsonrpc="2.0",method=method,params=params))+"\n")
+    proc.stdin.flush()
+    r=json.loads(proc.stdout.readline())
+    assert r["id"]==i and "result" in r, str(r)[:300]
+    return r["result"]
+
+
+def tool(name, **args):
+    result=rpc("tools/call",dict(name=name,arguments=args))
+    if result.get("isError"):
+        raise RuntimeError(str(result)[:500])
+    t=result["content"][0]["text"]
+    try:
+        return json.loads(t)
+    except ValueError:
+        return t
+
+
+def app(action, **args):
+    return tool("browserlite",action=action,**args)
+
+
+def web(name, **args):
+    return tool("agent_browser_"+name,**args)
+
+
+def debug(method, **params):
+    return tool("browserlite_debug",method=method,params=params)
+
+
+def js(expression):
+    r=debug("Runtime.evaluate",expression=expression,returnByValue=True,awaitPromise=True)
+    assert "exceptionDetails" not in r, str(r)[:400]
+    return r["result"].get("value")
+
+
+def eventually(fn, timeout=12):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        r=fn()
+        if r:
+            return r
+        time.sleep(.15)
+    raise AssertionError("condition timed out")
+
+
+def event(method):
+    return eventually(lambda:app("timeline",config={"event":method})["entries"])
+
+
+def browser():
+    def provision():
+        s=app("list")
+        assert len(s["environments"])==1 and s["kernels"]==["150.0.7871.186"],s
+        e=s["environments"][0]
+        assert e["default"] and e["config"]["seed"]
+        return e
+    check("single EXE default environment",provision)
+    app("task_start",name="browser")
+    app("record_start")
+    web("open",url=base+"/redirect")
+
+    def forms():
+        web("wait_for_selector",selector="#dynamic")
+        web("fill",selector="#dynamic",text="你好 BrowserLite")
+        assert js("document.querySelector('#dynamic').value")=="你好 BrowserLite"
+        step=[x for x in app("log") if x["tool"]=="agent_browser_fill"][-1]
+        app("flow_save",steps=[step["seq"]],name="form")
+        js("document.querySelector('#dynamic').value=''")
+        app("replay",name="form")
+        assert js("document.querySelector('#dynamic').value")=="你好 BrowserLite"
+    check("dynamic input and named replay",forms)
+
+    def drag():
+        web("drag",source="#source",target="#drop")
+        assert js("document.querySelector('#drop').textContent")=="dropped"
+    check("drag and drop",drag)
+
+    def dialog():
+        js("setTimeout(()=>document.querySelector('#dialog').click(),100);true")
+        time.sleep(.5)
+        s=web("dialog_status")
+        if "fixture" in str(s):
+            web("dialog_accept")
+        assert js("document.title")=="accepted"
+    check("dialog",dialog)
+
+    def tabs():
+        web("tab_new",url=base+"/second")
+        assert len(str(web("tab_list")))>10
+        web("tab_close")
+        assert js("location.pathname")=="/page"
+    check("tabs",tabs)
+
+    def streams():
+        js("""let w=new WebSocket('ws://'+location.host+'/ws');
+        w.onopen=()=>w.send('client');
+        let es=new EventSource('/sse');es.onmessage=()=>es.close();
+        let xhr=new XMLHttpRequest();xhr.open('GET','/xhr');xhr.send();
+        setTimeout(()=>{throw Error('fixture exception')},50);true""")
+        for method,content in [("Network.webSocketFrameSent","client"),("Network.webSocketFrameReceived","hello"),("Network.eventSourceMessageReceived","green"),("Runtime.exceptionThrown","fixture exception")]:
+            assert content in str(event(method)),method
+        assert app("timeline",config={"regex":"/xhr$","method":"GET","status":200})["entries"]
+        out=app("events_export",config={"task":"browser"})
+        assert json.loads(Path(out["file"]).read_text(encoding="utf8"))
+        return out
+    check("XHR, WS, SSE, exception, task export",streams)
+
+    def breakpoint():
+        debug("Debugger.enable")
+        try:
+            bp=debug("Debugger.setBreakpointByUrl",url=base+"/page",lineNumber=9)
+            assert bp["locations"],bp
+            debug("BrowserLite.schedule",script="runProbe()")
+            paused=event("Debugger.paused")[-1]
+            source=debug("Debugger.getScriptSource",scriptId=paused["details"]["callFrames"][0]["location"]["scriptId"])
+            assert "runProbe" in source["scriptSource"]
+            debug("Debugger.removeBreakpoint",breakpointId=bp["breakpointId"])
+            debug("Debugger.resume")
+            assert js("window.probe")==18
+        finally:
+            debug("Debugger.disable")
+    check("breakpoint, source and resume",breakpoint)
+
+    def isolation():
+        js("localStorage.setItem('test','A');document.cookie='abc=A';true")
+        copy=app("copy")["id"]
+        try:
+            web("open",url=base+"/page",session=str(copy))
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("concurrency quota not enforced")
+        web("close")
+        web("open",url=base+"/page",session=str(copy))
+        value=tool("browserlite_debug",session=str(copy),method="Runtime.evaluate",params={"expression":"localStorage.getItem('test')||document.cookie||'empty'"})
+        assert value["result"]["value"]=="empty"
+        web("close",session=str(copy))
+        web("open",url=base+"/page")
+        assert js("localStorage.getItem('test')")=="A"
+        app("delete",id=copy)
+    check("concurrency, cookies, storage persistence",isolation)
+    app("task_stop")
+    web("close")
+
+def tracked():
+    result=[]
+    for p in psutil.process_iter(["exe"]):
+        path=p.info["exe"]
+        if path and Path(path).is_relative_to(exe.parent):
+            result.append(p)
+    return result
+
+
+def transfer():
+    app("record_start")
+    web("open",url=base+"/page")
+    for size in ([8,300] if os.getenv("LARGE")=="true" else [8]):
+        source=exe.parent/("transfer.txt" if size==8 else "transfer.bin")
+        h=hashlib.sha256()
+        with source.open("wb") as f:
+            for _ in range(size*16):
+                b=block(size)
+                f.write(b)
+                h.update(b)
+        def verify(endpoint,kind):
+            def find():
+                r=app("bodies",url=endpoint)
+                return next((x for x in reversed(r["entries"]) if x["kind"]==kind and (x["complete"] or x["error"]!="capture pending or interrupted")),None)
+            item=eventually(find,40)
+            assert item["complete"] and item["bytes"]==size*MiB and item["sha256"]==h.hexdigest(),item
+            digest=hashlib.sha256()
+            offset=0
+            while offset is not None:
+                part=app("body",seq=item["seq"],offset=offset,limit=MiB)
+                digest.update(base64.b64decode(part["base64"],validate=True))
+                offset=part["next"]
+            assert digest.hexdigest()==h.hexdigest()
+            export=app("body_export",seq=item["seq"])
+            with open(export["path"],"rb") as f:
+                assert hashlib.file_digest(f,"sha256").hexdigest()==h.hexdigest()
+            if size==300:
+                assert app("bodies")["warning"]
+            return item
+        def download():
+            endpoint="/body/"+str(size)
+            script="""window.finished=0;fetch('%s').then(async r=>{
+            const reader=r.body.getReader();let n=0;
+            for(;;){const x=await reader.read();if(x.done)break;n+=x.value.byteLength}
+            window.finished=n});true""" % endpoint
+            js(script)
+            peak=0
+            deadline=time.monotonic()+100
+            while not js("window.finished"):
+                peak=max(peak,sum(p.memory_info().rss for p in tracked() if p.is_running()))
+                if time.monotonic()>deadline:
+                    raise TimeoutError("download stalled")
+                time.sleep(.3)
+            return {"peakMiB":peak/MiB,"body":verify(endpoint,"response")}
+        check(f"chunked download {size} MiB",download)
+        def upload():
+            endpoint="/upload/"+str(size)
+            web("upload",selector="#file",files=[str(source)])
+            js("""window.posted=false;fetch('%s',{method:'POST',body:document.querySelector('#file').files[0]}).then(()=>window.posted=true);true"""%endpoint)
+            eventually(lambda: js("window.posted"),90)
+            assert upload_hash[size]==h.hexdigest()
+            return verify(endpoint,"request")
+        check(f"upload {size} MiB",upload)
+    app("record_stop")
+    web("close")
+
+
+def cycle():
+    start=time.monotonic()
+    app("record_start")
+    web("open",url=base+"/page")
+    latency=time.monotonic()-start
+    group=tracked()
+    for p in group:
+        p.cpu_percent()
+    time.sleep(.5)
+    cpu=sum(p.cpu_percent() for p in group if p.is_running())
+    working=sum(p.memory_info().peak_wset for p in group if p.is_running())
+    app("record_stop")
+    web("close")
+    eventually(lambda:len([p for p in tracked() if p.pid!=proc.pid])==0,15)
+    assert not any(e["owner"] for e in app("list")["environments"])
+    disk=sum(p.stat().st_size for p in (exe.parent/"data").rglob("*") if p.is_file())
+    return {"startupSeconds":latency,"sumPeakWorkingSetMiB":working/MiB,"cpu":cpu,"diskBytes":disk}
+
+
+with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    base=f"http://127.0.0.1:{server.server_port}"
+    proc=subprocess.Popen([exe,"--mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8")
+    try:
+        rpc("initialize",dict(protocolVersion="2025-06-18",capabilities={},clientInfo={"name":"acceptance","version":"1"}))
+        if suite=="browser":
+            browser()
+        elif suite=="transfer":
+            transfer()
+        elif suite=="cycles":
+            print("Hosted CPU count",os.cpu_count(),"RAM MiB",psutil.virtual_memory().total/MiB)
+            for iteration in range(int(os.getenv("ROUNDS","20"))):
+                check(f"cycle {iteration+1}",cycle)
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=30)
+        server.shutdown()
+if not tests or not all(t["passed"] for t in tests):
+    sys.exit(1)

@@ -64,6 +64,10 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         ),
         ("AGENT_BROWSER_ARGS".into(), flags.join(",")),
     ];
+    if cfg["capture"] == true {
+        fs::create_dir_all(dir.join("bodies"))?;
+        opts.push(("BROWSERLITE_CAPTURE".into(), id.to_string()));
+    }
     if let Some(p) = cfg["proxy"].as_str() {
         opts.push(("AGENT_BROWSER_PROXY".into(), p.into()));
     }
@@ -128,7 +132,7 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         }
         value
     };
-    if name != "browserlite" || !matches!(a["action"].as_str(), Some("log" | "list")) {
+    if name != "browserlite" || !matches!(a["action"].as_str(), Some("log" | "list" | "body" | "bodies")) {
         c.execute(
             "INSERT INTO log(id,tool,args,result) VALUES(?1,?2,?3,?4)",
             params![id, name, a.to_string(), result.to_string()],

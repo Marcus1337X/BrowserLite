@@ -1630,6 +1630,7 @@ impl DaemonState {
         self.downloads.clear();
         if let Some(ref browser) = self.browser {
             self.event_rx = Some(browser.client.subscribe());
+            crate::lite::capture::attach(&browser.client);
         }
     }
 

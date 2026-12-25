@@ -120,7 +120,7 @@ component ProfileLine inherits Rectangle {
     HorizontalLayout {
         padding-left: 17px; padding-right: 12px; spacing: 10px;
         HorizontalLayout {
-            width: root.width - 593px; spacing: 10px;
+            min-width: 150px; horizontal-stretch: 1; spacing: 10px;
             if root.header: Sub { text: "环境名称 / 编号"; }
             if !root.header: Rectangle {
                 width: 34px;
@@ -132,7 +132,7 @@ component ProfileLine inherits Rectangle {
                 alignment: center; spacing: 3px;
                 HorizontalLayout {
                     spacing: 6px;
-                    Label { text: root.item.label; font-weight: 600; max-width: root.width - 675px; }
+                    Label { text: root.item.label; font-weight: 600; max-width: 164px; }
                     if root.item.primary: Sub { text: "默认"; color: #1564ae; }
                     Rectangle { horizontal-stretch: 1; }
                 }

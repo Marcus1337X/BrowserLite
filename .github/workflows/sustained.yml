@@ -1,0 +1,43 @@
+name: Windows sustained use
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Successful Windows x64 run ID
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  acceptance:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build }}
+          name: BrowserLite-windows-x64
+          path: dist
+      - name: Verify package and isolate single EXE
+        shell: pwsh
+        run: |
+          $p='dist/BrowserLite-windows-x64.zip'
+          if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
+          Expand-Archive $p -DestinationPath dist/package
+          New-Item -ItemType Directory '独立 运行'
+          Copy-Item dist/package/BrowserLite.exe '独立 运行/'
+          Get-FileHash '独立 运行/BrowserLite.exe'
+          python -m pip install psutil pywin32 --disable-pip-version-check
+      - name: Sustained use and default timeout
+        env:
+          PYTHONUTF8: '1'
+        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" sustained
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sustained-results
+          path: results/sustained.json

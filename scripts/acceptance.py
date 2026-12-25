@@ -630,6 +630,42 @@ def recovery():
     return recovered
 
 
+def sustained():
+    # Observe the real default timeout without sending new browser commands.
+    assert app("list")["settings"]["idleMs"]==300000
+    web("open",url=base+"/page")
+    try:
+        active=[]
+        for i in range(60):
+            web("open",url=base+"/page?iteration="+str(i))
+            assert js("document.title")=="BrowserLite"
+            active.append(sum(p.memory_info().rss for p in tracked() if p.is_running())/MiB)
+            time.sleep(1)
+        start=time.monotonic()
+        group=tracked()
+        for p in group:
+            p.cpu_percent()
+        idle=[]
+        while time.monotonic()-start<340:
+            time.sleep(5)
+            live=[p for p in group if p.is_running()]
+            if not any(p.pid!=proc.pid for p in live):
+                break
+            try:
+                idle.append({"rssMiB":sum(p.memory_info().rss for p in live)/MiB,
+                             "cpu":sum(p.cpu_percent() for p in live)})
+            except psutil.NoSuchProcess:
+                continue
+        elapsed=time.monotonic()-start
+        assert 290<=elapsed<340,elapsed
+        assert not app("list")["environments"][0]["owner"]
+        assert not [p for p in tracked() if p.pid!=proc.pid]
+        return {"activeMiB":active,"idle":idle,"releasedAfter":elapsed}
+    finally:
+        if app("list")["environments"][0]["owner"]:
+            web("close")
+
+
 def cycle():
     start=time.monotonic()
     app("record_start")
@@ -657,7 +693,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     win=Path(os.environ["SystemRoot"])
     os.environ["PATH"]=os.pathsep.join(str(x) for x in (win/"System32",win,win/"System32/WindowsPowerShell/v1.0"))
     proc=subprocess.Popen([exe,"--mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8")
-    if suite in ("cycles","recovery"):
+    if suite in ("cycles","recovery","sustained"):
         import win32api
         import win32con
         import win32job
@@ -679,6 +715,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
             transfer()
         elif suite=="recovery":
             check("forced termination, partial data and environment recovery",recovery)
+        elif suite=="sustained":
+            check("60 navigations and default five-minute idle release",sustained)
         elif suite=="cycles":
             print("Hosted CPU count",os.cpu_count(),"RAM MiB",psutil.virtual_memory().total/MiB)
             for iteration in range(int(os.getenv("ROUNDS","20"))):

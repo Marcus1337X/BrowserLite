@@ -599,7 +599,9 @@ fn parse_mcp_call(args: &[String]) -> Result<(String, Value, McpConfig), String>
 /// Run the MCP stdio server until stdin closes or a `shutdown` request is
 /// received.
 pub fn run_mcp(args: &[String], flags: &crate::flags::Flags) -> Result<(), String> {
-    if crate::lite::enabled(){crate::lite::mark_connected().map_err(|e|e.to_string())?;}
+    if crate::lite::enabled() {
+        crate::lite::mark_connected().map_err(|e| e.to_string())?;
+    }
     init_server_settings(flags);
     let config = parse_mcp_config(args)?;
     let stdin = io::stdin();

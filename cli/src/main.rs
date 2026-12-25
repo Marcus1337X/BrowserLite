@@ -1980,8 +1980,8 @@ fn main() {
         }
         return;
     }
-    if ((std::env::args_os().len() == 1
-        && std::io::IsTerminal::is_terminal(&std::io::stdout()))||env::args_os().nth(1).is_some_and(|v|v=="--gui"))
+    if ((std::env::args_os().len() == 1 && std::io::IsTerminal::is_terminal(&std::io::stdout()))
+        || env::args_os().nth(1).is_some_and(|v| v == "--gui"))
         && std::env::var_os("AGENT_BROWSER_DAEMON").is_none()
         && std::env::var_os("AGENT_BROWSER_DASHBOARD").is_none()
     {

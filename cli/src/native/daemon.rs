@@ -541,8 +541,10 @@ async fn run_socket_server(
     let mut drain_interval = tokio::time::interval(Duration::from_millis(100));
     drain_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-    let owner=std::env::var("BROWSERLITE_OWNER").ok().and_then(|s|s.parse::<u32>().ok());
-    let mut check_owner=tokio::time::interval(Duration::from_secs(2));
+    let owner = std::env::var("BROWSERLITE_OWNER")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok());
+    let mut check_owner = tokio::time::interval(Duration::from_secs(2));
     loop {
         let idle_timeout = idle_activity.timeout();
         let idle_timeout_ms = idle_timeout.map(|t| t.ms);

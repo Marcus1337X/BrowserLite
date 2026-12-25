@@ -37,6 +37,15 @@ struct Body {
     expected: u64,
     failure: Option<String>,
 }
+fn metadata(value: &Value) -> String {
+    let fields: std::collections::BTreeMap<_, _> = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !matches!(key.as_str(), "postData" | "postDataEntries"))
+        .collect();
+    json!(fields).to_string()
+}
 impl Body {
     fn open(
         c: &Connection,
@@ -55,7 +64,7 @@ impl Body {
                 event.params["requestId"].as_str(),
                 kind,
                 meta["url"].as_str(),
-                meta.to_string(),
+                metadata(meta),
                 name
             ],
         )?;
@@ -89,7 +98,7 @@ impl Body {
             }
         }
     }
-    fn finish(mut self, c: &Connection, reason: Option<&str>) -> rusqlite::Result<()> {
+    fn finish(self, c: &Connection, reason: Option<&str>) -> rusqlite::Result<()> {
         let mut error = self.failure.or_else(|| reason.map(str::to_owned));
         if self.progress.bytes != self.expected {
             error.get_or_insert_with(|| {
@@ -298,6 +307,12 @@ pub fn attach(client: &Arc<CdpClient>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn index_keeps_headers_without_duplicating_uploads() {
+        let req = json!({"method":"POST","headers":{"X":"raw"},"postData":"abc","postDataEntries":[{"bytes":"YWJj"}]});
+        let index: Value = serde_json::from_str(&metadata(&req)).unwrap();
+        assert_eq!(index, json!({"method":"POST","headers":{"X":"raw"}}));
+    }
     #[test]
     fn short_write_counts_only_saved_bytes() {
         let mut p = Progress::default();

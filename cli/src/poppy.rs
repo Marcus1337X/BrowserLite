@@ -78,7 +78,7 @@ pub(crate) static TEST_REBOUND_ADDRESS: std::sync::Mutex<Option<IpAddr>> =
 /// Serializes the tests that read or write the address test hooks above, since
 /// they are process-wide.
 #[cfg(test)]
-pub(crate) static TEST_ADDRESS_HOOKS:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
+pub(crate) static TEST_ADDRESS_HOOKS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[cfg(test)]
 fn public_for_test(ip: IpAddr) -> bool {
@@ -825,8 +825,7 @@ mod tests {
 
     #[tokio::test]
     async fn egress_checks_refuse_addresses_that_must_not_be_reached() {
-        let _hooks = super::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = super::TEST_ADDRESS_HOOKS.lock().await;
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         // Loopback is not a public join's egress, and needs no socket to refuse.
         assert!(
@@ -863,8 +862,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_rebound_test_address_never_passes_the_egress_check() {
-        let _hooks = super::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = super::TEST_ADDRESS_HOOKS.lock().await;
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         *TEST_PUBLIC_ADDRESS
             .lock()
@@ -889,8 +887,7 @@ mod tests {
     /// resolved for egress.
     #[tokio::test]
     async fn a_rebound_only_address_passes_the_precheck_and_fails_egress() {
-        let _hooks = super::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = super::TEST_ADDRESS_HOOKS.lock().await;
         let dl = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         let loopback: IpAddr = "127.0.0.1".parse().unwrap();
         let public: IpAddr = "::1".parse().unwrap();
@@ -922,8 +919,7 @@ mod tests {
 
     #[test]
     fn a_public_join_refuses_a_non_public_connected_address() {
-        let _hooks = super::TEST_ADDRESS_HOOKS
-.blocking_lock();
+        let _hooks = super::TEST_ADDRESS_HOOKS.blocking_lock();
         assert!(super::connected_address_refused("127.0.0.1", true).is_none());
         assert_eq!(
             super::connected_address_refused("127.0.0.1", false).map(|ip| ip.to_string()),
@@ -938,8 +934,7 @@ mod tests {
 
     #[test]
     fn plain_http_is_only_for_a_local_join_on_a_loopback_host() {
-        let _hooks = super::TEST_ADDRESS_HOOKS
-.blocking_lock();
+        let _hooks = super::TEST_ADDRESS_HOOKS.blocking_lock();
         assert!(check_scheme(&Url::parse("http://127.0.0.1:3000/").unwrap(), true).is_ok());
         assert!(check_scheme(&Url::parse("http://localhost/").unwrap(), true).is_ok());
 

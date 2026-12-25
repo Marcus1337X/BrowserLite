@@ -422,7 +422,10 @@ fn user_js(options: &LaunchOptions) -> String {
 }
 
 pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-#[cfg_attr(windows, expect(unused_mut, reason="mutated only for Unix permissions"))]
+    #[cfg_attr(
+        windows,
+        expect(unused_mut, reason = "mutated only for Unix permissions")
+    )]
     let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);

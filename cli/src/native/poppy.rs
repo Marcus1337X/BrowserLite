@@ -2400,8 +2400,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_public_join_refuses_a_response_from_a_non_public_address() {
-        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = JoinGuard::new("s1", false, in_ms(5_000));
         guard.record_remote_address(
             "s1",
@@ -2554,8 +2553,7 @@ mod tests {
 
     #[tokio::test]
     async fn checkpoint_stops_at_first_block_and_bounds_binding_flood() {
-        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = JoinGuard::new("s1", false, in_ms(5_000));
         let (tx, mut rx) = tokio::sync::mpsc::channel(GUARD_EVENT_CAPACITY);
         for i in 0..GUARD_EVENT_CAPACITY {
@@ -2619,7 +2617,7 @@ mod tests {
     }
 
     /// Fake CDP endpoint that accepts one connection and answers every command.
-#[cfg(unix)]
+    #[cfg(unix)]
     async fn spawn_idle_cdp_server() -> String {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;

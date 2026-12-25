@@ -188,7 +188,10 @@ impl SessionEnd {
 
     /// The WebDriver client and owned driver of an `HttpDelete` end, so a session that never adopted
     /// the browser can hand its classic session back intact.
-#[expect(clippy::result_large_err,reason="preserve upstream error payload without changing the API")]
+    #[expect(
+        clippy::result_large_err,
+        reason = "preserve upstream error payload without changing the API"
+    )]
     fn into_classic(self) -> Result<FallbackClassic, SessionEnd> {
         match self {
             SessionEnd::HttpDelete(client, owned_driver) => Ok(FallbackClassic {

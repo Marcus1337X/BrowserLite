@@ -10500,7 +10500,7 @@ mod flag_shaped_values {
                 map_slots(&format!("/{key}"), schema, &mut maps);
             }
             let mut cases: Vec<(Value, Vec<String>, Value)> = Vec::new();
-type Variant=(Vec<(String, Value)>,Vec<String>);
+            type Variant = (Vec<(String, Value)>, Vec<String>);
             let mut variants: Vec<Variant> = Vec::new();
             for pointer in pointers.iter().chain(&shared_slots) {
                 for single in &singles {

@@ -268,7 +268,7 @@ pub enum CleanReason {
     /// The `.pid` file could not be parsed as a PID.
     UnreadablePidFile,
     /// A `.sock` file had no corresponding `.pid` file (unix only).
-#[cfg(unix)]
+    #[cfg(unix)]
     OrphanedSocket,
     /// The `dashboard.pid` referenced a process that no longer exists.
     DashboardGone,
@@ -2341,7 +2341,7 @@ mod tests {
 
     #[test]
     fn apply_daemon_env_makes_resolved_booleans_authoritative() {
-type Flag<'a> = (&'a str, fn(&mut DaemonOptions<'_>));
+        type Flag<'a> = (&'a str, fn(&mut DaemonOptions<'_>));
         let flags: [Flag<'_>; 8] = [
             ("AGENT_BROWSER_HEADED", |opts| opts.headed = true),
             ("AGENT_BROWSER_DEBUG", |opts| opts.debug = true),

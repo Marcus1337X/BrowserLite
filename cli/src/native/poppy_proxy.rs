@@ -855,8 +855,6 @@ mod tests {
         (port, accepted)
     }
 
-
-
     /// A server that records the raw request it received and answers once.
     async fn recording_server() -> (u16, Arc<std::sync::Mutex<String>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -915,8 +913,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_loopback_address_is_refused_before_a_socket_opens() {
-        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(false, guard.clone()).await;
         let (target_port, accepted) = counting_server().await;
@@ -933,8 +930,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_link_local_address_is_refused_even_for_a_local_join() {
-        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(true, guard.clone()).await;
         let head = format!(
@@ -948,8 +944,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_rebound_address_is_refused_before_a_socket_opens() {
-        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(false, guard.clone()).await;
         let (target_port, accepted) = counting_server_on("::1").await;
@@ -1015,8 +1010,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_local_http_request_is_forwarded_without_proxy_headers() {
-        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS
-.lock().await;
+        let _hooks = crate::poppy::TEST_ADDRESS_HOOKS.lock().await;
         let guard = test_guard();
         let proxy = join_proxy(true, guard.clone()).await;
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();

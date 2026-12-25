@@ -4246,7 +4246,9 @@ mod tests {
                 let top = req.body.get("id").is_none_or(Value::is_null);
                 ifr.store(!top, std::sync::atomic::Ordering::SeqCst);
                 HttpReply::json(r#"{"value":null}"#)
-} else if matches!(req.method.as_str(),"POST"|"DELETE") && req.path.ends_with("/cookie") {
+            } else if matches!(req.method.as_str(), "POST" | "DELETE")
+                && req.path.ends_with("/cookie")
+            {
                 HttpReply::json(r#"{"value":null}"#)
             } else if req.method == "GET" && req.path.ends_with("/cookie") {
                 let list = if url.starts_with("http://origin-b.test/") {

@@ -22565,11 +22565,7 @@ pub(crate) mod tests {
                             "id": request["id"],
                             "result": { "product": "Chrome/1.0.0.0" },
                         });
-                        if ws
-                            .send(Message::Text(reply.to_string()))
-                            .await
-                            .is_err()
-                        {
+                        if ws.send(Message::Text(reply.to_string())).await.is_err() {
                             return;
                         }
                     }
@@ -22645,19 +22641,11 @@ pub(crate) mod tests {
                     _ => json!({"id": request["id"], "result": {}}),
                 };
                 for event in events {
-                    if ws
-                        .send(Message::Text(event.to_string()))
-                        .await
-                        .is_err()
-                    {
+                    if ws.send(Message::Text(event.to_string())).await.is_err() {
                         return;
                     }
                 }
-                if ws
-                    .send(Message::Text(response.to_string()))
-                    .await
-                    .is_err()
-                {
+                if ws.send(Message::Text(response.to_string())).await.is_err() {
                     return;
                 }
             }
@@ -22813,19 +22801,11 @@ pub(crate) mod tests {
                         _ => json!({ "id": request["id"], "result": {} }),
                     };
                     for event in events {
-                        if ws
-                            .send(Message::Text(event.to_string()))
-                            .await
-                            .is_err()
-                        {
+                        if ws.send(Message::Text(event.to_string())).await.is_err() {
                             return;
                         }
                     }
-                    if ws
-                        .send(Message::Text(response.to_string()))
-                        .await
-                        .is_err()
-                    {
+                    if ws.send(Message::Text(response.to_string())).await.is_err() {
                         return;
                     }
                 }
@@ -22879,7 +22859,7 @@ pub(crate) mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
-type Navigation=(Option<String>,String);
+        type Navigation = (Option<String>, String);
         let navigated_sessions: std::sync::Arc<std::sync::Mutex<Vec<Navigation>>> =
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let server_navs = navigated_sessions.clone();
@@ -22924,19 +22904,11 @@ type Navigation=(Option<String>,String);
                     _ => json!({ "id": request["id"], "result": {} }),
                 };
                 for event in events {
-                    if ws
-                        .send(Message::Text(event.to_string()))
-                        .await
-                        .is_err()
-                    {
+                    if ws.send(Message::Text(event.to_string())).await.is_err() {
                         return;
                     }
                 }
-                if ws
-                    .send(Message::Text(response.to_string()))
-                    .await
-                    .is_err()
-                {
+                if ws.send(Message::Text(response.to_string())).await.is_err() {
                     return;
                 }
             }
@@ -23016,11 +22988,7 @@ type Navigation=(Option<String>,String);
                     }}),
                     _ => json!({"id": id, "result": {}}),
                 };
-                if ws
-                    .send(Message::Text(response.to_string()))
-                    .await
-                    .is_err()
-                {
+                if ws.send(Message::Text(response.to_string())).await.is_err() {
                     break;
                 }
             }
@@ -23374,11 +23342,7 @@ type Navigation=(Option<String>,String);
                     }}}),
                     _ => json!({"id": id, "result": {}}),
                 };
-                if ws
-                    .send(Message::Text(response.to_string()))
-                    .await
-                    .is_err()
-                {
+                if ws.send(Message::Text(response.to_string())).await.is_err() {
                     break;
                 }
             }
@@ -29402,7 +29366,10 @@ type Navigation=(Option<String>,String);
 
     #[test]
     fn a_relaunch_step_that_fails_after_launch_restores_the_previous_setup() {
-let rollback=SessionSetup{viewport:Some(viewport(800,600,false)),..Default::default()};
+        let rollback = SessionSetup {
+            viewport: Some(viewport(800, 600, false)),
+            ..Default::default()
+        };
         for (result, restored) in [(Err("failed".to_string()), true), (Ok(()), false)] {
             let mut state = DaemonState::new();
             state.session_setup = SessionSetup::default();

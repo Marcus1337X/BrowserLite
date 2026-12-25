@@ -438,14 +438,14 @@ pub(super) fn serve_embedded_file(url_path: &str) -> (&'static str, &'static str
 mod tests {
     use super::*;
     use crate::native::stream::origin::normalize_origin_authority;
-#[cfg(unix)]
+    #[cfg(unix)]
     use crate::test_utils::EnvGuard;
     use std::sync::Arc;
-#[cfg(unix)]
-use tokio::io::AsyncBufReadExt;
+    #[cfg(unix)]
+    use tokio::io::AsyncBufReadExt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
-#[cfg(unix)]
+    #[cfg(unix)]
     use tokio::sync::oneshot;
 
     #[test]

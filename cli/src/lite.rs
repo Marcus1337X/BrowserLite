@@ -46,7 +46,12 @@ fn list(c: &Connection) -> Result<Value> {
     )
 }
 fn select(c: &Connection, a: &Value) -> Result<Option<(i64, Value)>> {
-let id=a.get("id").or(a.get("session")).map(|v|v.as_str().map_or_else(||v.to_string(),String::from).parse::<i64>().unwrap_or(-1));
+    let id = a.get("id").or(a.get("session")).map(|v| {
+        v.as_str()
+            .map_or_else(|| v.to_string(), String::from)
+            .parse::<i64>()
+            .unwrap_or(-1)
+    });
     let row=c.query_row("SELECT id,cfg FROM env WHERE cfg IS NOT NULL AND (id=?1 OR (?1 IS NULL AND selected=1))",[id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?;
     row.map(|(id, s)| Ok((id, serde_json::from_str(&s)?)))
         .transpose()

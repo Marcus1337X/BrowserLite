@@ -3473,9 +3473,7 @@ mod tests {
             let _ = send_ev_rx.await;
             let _ = ws
                 .send(Message::Text(
-                    json!({ "method": "Runtime.consoleAPICalled", "params": {} })
-                        .to_string()
-                        ,
+                    json!({ "method": "Runtime.consoleAPICalled", "params": {} }).to_string(),
                 ))
                 .await;
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;

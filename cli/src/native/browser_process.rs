@@ -403,7 +403,7 @@ async fn macos_port_ownership(child_pid: u32, port: u16) -> PortOwnership {
 #[cfg(test)]
 mod tests {
     use super::*;
-#[cfg(unix)]
+    #[cfg(unix)]
     use std::process::Stdio;
 
     #[cfg(unix)]

@@ -35,6 +35,8 @@ class Fixture(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/ws":
+            self.protocol_version = "HTTP/1.1"
+            self.close_connection = True
             key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
             self.send_response_only(101)
             self.send_header("Upgrade", "websocket")
@@ -50,6 +52,13 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         self.send_response(200)
+        if self.path=="/broken":
+            self.send_header("Content-Length",str(MiB))
+            self.end_headers()
+            for _ in range(4):
+                self.wfile.write(sample)
+                time.sleep(.025)
+            return
         if self.path.startswith("/body/"):
             n = int(self.path.split("/")[-1])
             self.send_header("Content-Type", "application/octet-stream")
@@ -255,6 +264,42 @@ def browser():
         return out
     check("XHR, WS, SSE, exception, task export",streams)
 
+    def inspect_dom():
+        debug("DOM.enable")
+        debug("CSS.enable")
+        root=debug("DOM.getDocument")["root"]["nodeId"]
+        node=debug("DOM.querySelector",nodeId=root,selector="#dynamic")["nodeId"]
+        debug("DOM.setAttributeValue",nodeId=node,name="style",value="color:rgb(11, 22, 33)")
+        styles=debug("CSS.getComputedStyleForNode",nodeId=node)["computedStyle"]
+        assert any(s["name"]=="color" and s["value"]=="rgb(11, 22, 33)" for s in styles)
+        assert "dynamic" in debug("DOM.getOuterHTML",nodeId=node)["outerHTML"]
+        target=exe.parent/"page.png"
+        web("screenshot",path=str(target))
+        assert target.read_bytes()[:4]==bytes([137,80,78,71])
+        observed=debug("BrowserLite.fingerprint")["result"]["value"]
+        assert observed["cores"] and observed["canvas"].startswith("data:image/")
+        return {k:observed.get(k) for k in ("platform","cores","viewport","timezone","gpu")}
+    check("DOM, CSS, screenshot and observed fingerprint",inspect_dom)
+
+    def diagnostics():
+        debug("Performance.enable")
+        assert debug("Performance.getMetrics")["metrics"]
+        debug("Profiler.enable")
+        debug("Profiler.startPreciseCoverage",callCount=True,detailed=True)
+        js("runProbe()")
+        assert debug("Profiler.takePreciseCoverage")["result"]
+        debug("Profiler.stopPreciseCoverage")
+        debug("Profiler.disable")
+        target=exe.parent/"run.json"
+        web("trace_start")
+        js("document.title")
+        web("trace_stop",path=str(target))
+        assert target.stat().st_size>0
+        snap=debug("HeapProfiler.takeHeapSnapshot")
+        with open(snap["path"],encoding="utf8") as f:
+            assert "snapshot" in json.load(f)
+    check("performance, coverage, trace, heap snapshot",diagnostics)
+
     def breakpoint():
         debug("Debugger.enable")
         try:
@@ -304,6 +349,14 @@ def tracked():
 def transfer():
     app("record_start")
     web("open",url=base+"/page")
+    def interrupted():
+        js("fetch('/broken').then(r=>r.arrayBuffer()).catch(()=>{});true")
+        def result():
+            return next((x for x in app("bodies",url="/broken")["entries"] if x["error"] and x["error"]!="capture pending or interrupted"),None)
+        item=eventually(result)
+        assert not item["complete"] and 0<item["bytes"]<MiB,item
+        return item
+    check("interrupted transport retains partial file",interrupted)
     for size in ([8,300] if os.getenv("LARGE")=="true" else [8]):
         source=exe.parent/("transfer.txt" if size==8 else "transfer.bin")
         h=hashlib.sha256()

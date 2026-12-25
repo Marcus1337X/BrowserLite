@@ -22,6 +22,7 @@ tests = []
 calls = itertools.count(1)
 MiB = 1024 * 1024
 upload_hash = {}
+release_response = threading.Event()
 sample = bytes(range(256)) * 256
 
 
@@ -55,6 +56,14 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
         self.send_response(200)
         self.send_header("Connection","close")
+        if self.path=="/crash":
+            self.send_header("Content-Length",str(MiB))
+            self.end_headers()
+            for _ in range(4):
+                self.wfile.write(sample)
+                time.sleep(.03)
+            release_response.wait(45)
+            return
         if self.path=="/broken":
             self.send_header("Content-Length",str(MiB))
             self.end_headers()
@@ -191,6 +200,37 @@ def browser():
         assert e["default"] and e["config"]["seed"]
         return e
     check("single EXE default environment",provision)
+    def settings():
+        initial=app("list")
+        assert initial["settings"]==dict(maxSessions=1,idleMs=300000,pageSize=50,previewBytes=65536,warningBytes=256*MiB)
+        original=initial["environments"][0]["id"]
+        custom=dict(mode="custom",seed=42,name="环境 A",language="zh-CN",cores=2)
+        a=app("create",config=custom)["id"]
+        cfg=app("export",id=a)
+        assert all(cfg[k]==v for k,v in custom.items())
+        app("delete",id=a)
+        b=app("import",config=cfg)["id"]
+        assert 100000<=b<=999999 and b not in (a,original)
+        assert app("export",id=b)==cfg
+        app("default",id=b)
+        try:
+            assert app("export")==cfg
+            assert app("edit",config={"name":"改名"})["id"]==b
+            app("regenerate")
+            fresh=app("export")
+            assert fresh["mode"]=="random" and fresh["seed"] and fresh["name"]=="改名"
+            assert fresh["language"]=="zh-CN" and fresh["cores"]==2
+        finally:
+            app("default",id=original)
+            app("delete",id=b)
+        try:
+            app("kernel_remove",version="150.0.7871.186")
+        except RuntimeError as e:
+            assert "内置内核不可移除" in str(e)
+        else:
+            raise AssertionError("bundled kernel removed")
+    check("environment lifecycle, default settings and kernel protection",settings)
+
     app("task_start",name="browser")
     app("record_start")
     web("open",url=base+"/redirect")
@@ -263,6 +303,25 @@ def browser():
     if not tests[-1]["passed"]:
         web("open",url=base+"/page")
 
+    def passive_errors():
+        # Exercise without Debugger.enable, a pause, or Runtime.evaluate throwing.
+        js("""let script=document.createElement('script');script.src='/error.js';
+        document.body.appendChild(script);
+        setTimeout(()=>Promise.reject(new Error('fixture rejection')),10);true""")
+        def recorded():
+            result=app("timeline",config={"task":"browser","event":"BrowserLite.pageException"})
+            by_kind={x["details"]["kind"]:x["details"] for x in result["entries"]}
+            if not {"error","unhandledrejection"}<=by_kind.keys():
+                return None
+            assert "fixture exception" in by_kind["error"]["message"]
+            assert "failFixture" in by_kind["error"]["stack"]
+            assert by_kind["error"]["url"]==base+"/error.js"
+            assert "fixture rejection" in by_kind["unhandledrejection"]["stack"]
+            assert result["errors"]>=2
+            return by_kind
+        return eventually(recorded)
+    check("passive script errors and promise rejections without debugger",passive_errors)
+
     def streams():
         debug("Runtime.enable")
         debug("Debugger.enable")
@@ -295,9 +354,8 @@ def browser():
             assert content in str(event(method)),method
         assert any(x["event"]=="Debugger.paused" and x["details"]==paused for x in observed)
         errors=[x for x in observed if x["event"]=="Runtime.exceptionThrown"]
-        print("Passive exception notifications",len(errors))
-        if errors:
-            assert "failFixture" in str(errors) and "fixture exception" in str(errors)
+        print("Native Runtime.exceptionThrown notifications",len(errors))
+        assert any(x["event"]=="BrowserLite.pageException" and "failFixture" in x["details"]["stack"] for x in observed)
         assert app("timeline",config={"regex":"/xhr$","method":"GET","status":200})["entries"]
         debug("Debugger.disable")
         out=app("events_export",config={"task":"browser"})
@@ -357,6 +415,20 @@ def browser():
             debug("Debugger.disable")
     check("breakpoint, source and resume",breakpoint)
 
+    def storage():
+        js("localStorage.setItem('fixture','yes');document.cookie='fixture=yes';true")
+        cookies=debug("Network.getCookies",urls=[base+"/page"])["cookies"]
+        assert any(c["name"]=="fixture" and c["value"]=="yes" for c in cookies)
+        assert debug("Storage.getUsageAndQuota",origin=base)["quota"]>0
+        debug("Storage.clearDataForOrigin",origin=base,storageTypes="local_storage,cookies")
+        eventually(lambda:js("!localStorage.getItem('fixture') && !document.cookie.includes('fixture=')"))
+        try:
+            debug("Emulation.setDeviceMetricsOverride",width=720,height=480,deviceScaleFactor=1,mobile=False)
+            assert js("[innerWidth,innerHeight]")==[720,480]
+        finally:
+            debug("Emulation.clearDeviceMetricsOverride")
+    check("cookie attributes, storage cleanup and viewport emulation",storage)
+
     def isolation():
         js("localStorage.setItem('test','A');document.cookie='abc=A';true")
         copy=app("copy")["id"]
@@ -376,7 +448,25 @@ def browser():
         app("delete",id=copy)
     check("concurrency, cookies, storage persistence",isolation)
     app("task_stop")
+    app("record_stop")
     web("close")
+
+    def idle():
+        app("settings",config={"idleMs":2000})
+        try:
+            app("task_start",name="hold")
+            web("open",url=base+"/page")
+            time.sleep(3)
+            assert app("list")["environments"][0]["owner"]==proc.pid
+            app("task_stop")
+            eventually(lambda:not app("list")["environments"][0]["owner"],15)
+            eventually(lambda:not [p for p in tracked() if p.pid!=proc.pid],15)
+        finally:
+            app("task_stop")
+            app("settings",config={"idleMs":300000})
+            if app("list")["environments"][0]["owner"]:
+                web("close")
+    check("active task blocks idle shutdown until released",idle)
 
 def tracked():
     result=[]
@@ -453,6 +543,43 @@ def transfer():
     web("close")
 
 
+def initialize():
+    rpc("initialize",dict(protocolVersion="2025-06-18",capabilities={},clientInfo={"name":"acceptance","version":"1"}))
+
+
+def recovery():
+    global proc
+    app("record_start")
+    original=app("list")["environments"][0]
+    web("open",url=base+"/page")
+    js("localStorage.setItem('beforeCrash','saved');fetch('/crash').then(r=>r.arrayBuffer());true")
+    pending=eventually(lambda:app("bodies",url="/crash")["entries"])[0]
+    seq=pending["seq"]
+    def written():
+        data=app("body",seq=seq,limit=1)
+        return data["bytes"]==4*len(sample) and not data["complete"]
+    eventually(written)
+    # Terminate only this test job while its response is still in flight.
+    win32job.TerminateJobObject(job,17)
+    proc.wait(timeout=15)
+    release_response.set()
+    eventually(lambda:not tracked(),15)
+    proc=subprocess.Popen([exe,"--mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8")
+    initialize()
+    current=app("list")["environments"][0]
+    assert not current["owner"] and original["id"]==current["id"] and original["config"]==current["config"]
+    recovered=app("bodies",url="/crash")["entries"][0]
+    assert recovered["seq"]==seq and recovered["bytes"]==len(sample)*4,recovered
+    assert not recovered["complete"] and "interrupted" in recovered["error"],recovered
+    data=app("body",seq=seq,limit=MiB)
+    assert base64.b64decode(data["base64"],validate=True)==sample*4
+    web("open",url=base+"/page")
+    assert js("document.title")=="BrowserLite"
+    app("record_stop")
+    web("close")
+    return recovered
+
+
 def cycle():
     start=time.monotonic()
     app("record_start")
@@ -477,7 +604,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     base=f"http://127.0.0.1:{server.server_port}"
     proc=subprocess.Popen([exe,"--mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8")
-    if suite=="cycles":
+    if suite in ("cycles","recovery"):
         import win32api
         import win32con
         import win32job
@@ -492,11 +619,13 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
         win32job.AssignProcessToJobObject(job,handle)
         print("Job CPU",psutil.Process(proc.pid).cpu_affinity(),"Memory limit",limits["JobMemoryLimit"])
     try:
-        rpc("initialize",dict(protocolVersion="2025-06-18",capabilities={},clientInfo={"name":"acceptance","version":"1"}))
+        initialize()
         if suite=="browser":
             browser()
         elif suite=="transfer":
             transfer()
+        elif suite=="recovery":
+            check("forced termination, partial data and environment recovery",recovery)
         elif suite=="cycles":
             print("Hosted CPU count",os.cpu_count(),"RAM MiB",psutil.virtual_memory().total/MiB)
             for iteration in range(int(os.getenv("ROUNDS","20"))):

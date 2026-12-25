@@ -50,6 +50,11 @@ jobs:
           PYTHONUTF8: '1'
           LARGE: ${{ inputs.large }}
         run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" transfer
+      - name: Forced termination and recovery
+        if: always() && !cancelled()
+        env:
+          PYTHONUTF8: '1'
+        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" recovery
       - name: Lifecycle and orphan check
         if: always() && !cancelled()
         env:

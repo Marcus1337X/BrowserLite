@@ -162,7 +162,11 @@ pub async fn configure(client: &CdpClient, sid: &str) {
     }
     if let Ok(c) = db(&root()) {
         let _ = c.execute(
-            "INSERT OR REPLACE INTO exit_info(env,report) VALUES(?,?)",
+            "INSERT INTO exit_info(env,report) VALUES(?,?) ON CONFLICT(env) DO UPDATE SET report=CASE
+             WHEN json_extract(exit_info.report,'$.checked')=json_extract(excluded.report,'$.checked')
+              AND json_extract(exit_info.report,'$.ip') IS json_extract(excluded.report,'$.ip')
+             THEN json_set(exit_info.report,'$.status',json_extract(excluded.report,'$.status'))
+             ELSE excluded.report END",
             rusqlite::params![id, report.to_string()],
         );
     }

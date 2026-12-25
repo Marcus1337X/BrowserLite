@@ -7,6 +7,8 @@ slint::include_modules!();
 fn field(v: &Value, k: &str, default: &str) -> String {
     match &v[k] {
         Value::Null => default.to_owned(),
+        Value::Bool(true) => "是".into(),
+        Value::Bool(false) => "否".into(),
         Value::String(s) if !s.trim().is_empty() => s.clone(),
         Value::String(_) => default.to_owned(),
         x => x.to_string(),
@@ -116,6 +118,14 @@ fn profile(e: &Value) -> Profile {
         ("逻辑处理器", "cores"),
         ("设备内存 (GiB)", "memory"),
         ("触控点", "touch"),
+        ("WoW64", "wow64"),
+        ("显卡厂商", "vendor"),
+        ("图形渲染器", "renderer"),
+        ("WebGL 版本", "webgl"),
+        ("屏幕方向", "orientation"),
+        ("像素深度 (bit)", "pixelDepth"),
+        ("配色偏好", "colorScheme"),
+        ("PDF 查看器", "pdf"),
         ("屏幕分辨率", "screen"),
         ("可用分辨率", "available"),
         ("页面视口", "viewport"),

@@ -297,6 +297,8 @@ def browser():
     def regional():
         result=app("network_test")
         assert result["network"]["ip"]=="203.0.113.8",result
+        facts=result["network"]["observed"]
+        assert facts["userAgent"] and facts["cores"] and facts["screen"] and facts["timezone"]=="Asia/Tokyo",facts
         assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"},result
         actual=js("fetch('/accepted-language').then(r=>r.text())")
         assert actual.split(",")[0]=="ja-JP",actual
@@ -332,6 +334,17 @@ def browser():
                 return handles
             eventually(visible,35)
             samples=memory("monitor + MCP + page",window)
+            before=app("export")
+            hwnd=wintypes.HWND(handles[0])
+            rect=wintypes.RECT()
+            assert user.GetClientRect(hwnd,ctypes.byref(rect))
+            scale=user.GetDpiForWindow(hwnd)/96
+            point=(round(30*scale)<<16)|(rect.right-round(108*scale))
+            for message,flags in ((0x200,0),(0x201,1),(0x202,0)):
+                assert user.PostMessageW(hwnd,message,flags,point)
+                time.sleep(.15)
+            eventually(lambda:app("export")["seed"]!=before["seed"])
+            assert app("list")["environments"][0]["pendingRestart"]
             user.PostMessageW(wintypes.HWND(handles[0]),0x10,0,0)
             assert window.wait(timeout=15)==0
             assert js("document.title")=="BrowserLite"
@@ -341,7 +354,7 @@ def browser():
                 for child in psutil.Process(window.pid).children(recursive=True):
                     child.terminate()
                 window.terminate()
-    check("GUI closes independently from MCP",gui)
+    check("GUI regenerates seed and closes independently from MCP",gui)
 
     def failed_lookup():
         app("task_stop")
@@ -550,6 +563,60 @@ def browser():
     app("task_stop")
     app("record_stop")
     web("close")
+
+    def boundaries():
+        def rejected(action, **kwargs):
+            try:
+                app(action,**kwargs)
+            except RuntimeError:
+                return
+            raise AssertionError(action+" crossed environment boundaries")
+        rejected("settings",config={"maxSessions":2})
+        a=app("create",config={"name":"A","mode":"random"})["id"]
+        b=app("copy",id=a,config={"name":"B"})["id"]
+        assert app("export",id=a)["seed"]!=app("export",id=b)["seed"]
+        endpoint={a:"/tiny-text",b:"/tiny-binary"}
+        bodies={}
+        for i in (a,b,a,b):
+            session=str(i)
+            def evaluate(expression):
+                result=tool("browserlite_debug",session=session,method="Runtime.evaluate",
+                            params={"expression":expression,"returnByValue":True,"awaitPromise":True})
+                assert "exceptionDetails" not in result,result
+                return result["result"]["value"]
+            first=i not in bodies
+            if first:
+                app("task_start",id=i,name=session)
+                app("record_start",id=i)
+            web("open",session=session,url=base+"/page")
+            try:
+                state=evaluate("Promise.all([localStorage.marker||null,document.cookie,caches.keys()])")
+                assert state==([None,"",[]] if first else [session,"marker="+session,[session]]),state
+                if first:
+                    evaluate(f"localStorage.marker='{i}';document.cookie='marker={i};Max-Age=3600';caches.open('{i}').then(()=>true)")
+                    evaluate("fetch('%s').then(r=>r.arrayBuffer()).then(b=>b.byteLength)"%endpoint[i])
+                    bodies[i]=eventually(lambda:next((x["seq"] for x in app("bodies",id=i,url=endpoint[i])["entries"] if x["kind"]=="response" and x["complete"]),None))
+                    eventually(lambda:app("timeline",id=i,config={"task":session,"event":"Network.requestWillBeSent"})["entries"])
+            finally:
+                web("close",session=session)
+                if first:
+                    app("task_stop",id=i)
+                    app("record_stop",id=i)
+        for i,j in ((a,b),(b,a)):
+            assert not app("timeline",id=i,config={"task":str(j)})["entries"]
+            assert not app("bodies",id=i,url=endpoint[j])["entries"]
+            for action in ("body","body_export"):
+                rejected(action,id=i,seq=bodies[j])
+            logs=app("log",id=i)
+            assert all(entry["id"]==i for entry in logs)
+            seq=next(x["seq"] for x in logs if x["tool"]=="agent_browser_open")
+            app("flow_save",id=i,name=str(i),steps=[seq])
+            rejected("flow_save",id=j,name=str(i),steps=[seq])
+            rejected("replay",id=j,steps=[seq])
+            assert not any(f["name"]==str(i) for f in app("flows",id=j))
+        for i in (a,b):
+            app("delete",id=i)
+    check("A/B/A/B persistent cookies, storage, caches, tasks, bodies, logs and replay",boundaries)
 
     def idle():
         app("settings",config={"idleMs":2000})
@@ -828,6 +895,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
                 try:
                     result=app("network_test")
                     print("Fixture check",result)
+                    assert result["network"]["observed"]["cores"]>0
                     assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"}
                     return result
                 finally:

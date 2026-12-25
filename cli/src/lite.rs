@@ -1,0 +1,132 @@
+use rusqlite::{params,Connection,OptionalExtension};
+use serde_json::{json,Value};
+use std::{env,fs,path::{Path,PathBuf},process::Command};
+
+type Result<T> = std::result::Result<T,Box<dyn std::error::Error>>;
+pub fn enabled()->bool{env::args_os().nth(1).is_some_and(|v|v=="--mcp")}
+pub fn root()->PathBuf{env::current_exe().unwrap().with_file_name("data")}
+
+fn db(dir:&Path)->Result<Connection>{
+ fs::create_dir_all(dir)?;
+ let c=Connection::open(dir.join("browser.db"))?;
+ c.busy_timeout(std::time::Duration::from_secs(10))?;
+ c.execute_batch("CREATE TABLE IF NOT EXISTS env(id INTEGER PRIMARY KEY CHECK(id BETWEEN 100000 AND 999999), cfg TEXT, selected INTEGER DEFAULT 0,owner INTEGER,active TEXT);
+ CREATE UNIQUE INDEX IF NOT EXISTS selected ON env(selected) WHERE selected=1;
+ CREATE TABLE IF NOT EXISTS kernels(version TEXT PRIMARY KEY,path TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS log(seq INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,id INTEGER,tool TEXT,args TEXT,result TEXT);
+ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
+ INSERT OR IGNORE INTO settings VALUES ('maxSessions',1),('idleMs',300000),('pageSize',50),('previewBytes',65536),('warningBytes',268435456);")?;
+ Ok(c)
+}
+
+pub fn schema()->Value{
+ json!({"name":"browserlite","description":"Manage persistent environments. Pass a six-digit id as session to browser tools. Import trusted Chromium ZIP with kernel_import(path,version). create(config) sets first default. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers.","inputSchema":{"type":"object","required":["action"],"properties":{
+ "action":{"enum":["list","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","log","settings","replay"]},
+ "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,language,timezone,width,height,scale,proxy"},
+ "path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
+}
+fn rows(c:&Connection,sql:&str)->Result<Vec<Value>>{
+ let mut q=c.prepare(sql)?;
+ let data=q.query_map([],|r|r.get::<_,String>(0))?;
+ data.map(|s|Ok(serde_json::from_str(&s?)?)).collect()
+}
+fn list(c:&Connection)->Result<Value>{
+ Ok(json!({"environments":rows(c,"SELECT json_object('id',id,'config',json(cfg),'default',selected,'owner',owner,'pendingRestart',active IS NOT NULL AND active<>cfg) FROM env WHERE cfg IS NOT NULL ORDER BY id")?,
+ "kernels":rows(c,"SELECT json_quote(version) FROM kernels ORDER BY version")?,
+ "settings":rows(c,"SELECT json_group_object(key,value) FROM settings")?[0]}))
+}
+fn select(c:&Connection,a:&Value)->Result<Option<(i64,Value)>>{
+ let id=match a.get("id").or(a.get("session")){
+ Some(v)=>Some(v.as_str().map_or_else(||v.to_string(),String::from).parse::<i64>().unwrap_or(-1)),None=>None};
+ let row=c.query_row("SELECT id,cfg FROM env WHERE cfg IS NOT NULL AND (id=?1 OR (?1 IS NULL AND selected=1))",[id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?;
+ row.map(|(id,s)|Ok((id,serde_json::from_str(&s)?))).transpose()
+}
+fn number()->u32{u32::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..4].try_into().unwrap())}
+fn register(c:&Connection,cfg:&Value)->Result<i64>{
+ if c.query_row("SELECT count(*) FROM env",[],|r|r.get::<_,usize>(0))? >=900000{return Err("ID space exhausted".into())}
+ loop{
+ let id=i64::from(100000+number()%900000);
+ if c.execute("INSERT OR IGNORE INTO env(id,cfg,selected) VALUES(?1,?2,NOT EXISTS(SELECT 1 FROM env WHERE selected=1))",params![id,cfg.to_string()])?==1{return Ok(id)}
+ }
+}
+fn kernel(c:&Connection,dir:&Path,a:&Value,remove:bool)->Result<Value>{
+ let v=a["version"].as_str().ok_or("version required")?;
+ if !v.split('.').all(|p|!p.is_empty()&&p.bytes().all(|x|x.is_ascii_digit())){return Err("invalid version".into())}
+ let base=dir.join("kernels");
+ let dest=base.join(v);
+ if remove{
+ if c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE json_extract(cfg,'$.kernel')=?1 OR json_extract(active,'$.kernel')=?1)",[v],|r|r.get::<_,bool>(0))?{return Err("kernel in use".into())}
+ if c.execute("DELETE FROM kernels WHERE version=?1",[v])?==0{return Err("unknown kernel".into())}
+ fs::remove_dir_all(dest)?;
+ }else{
+ fs::create_dir_all(&base)?;
+ let tmp=tempfile::tempdir_in(&base)?;
+ let file=fs::File::open(a["path"].as_str().ok_or("path required")?)?;
+ let mut zip=zip::ZipArchive::new(file)?;
+ let mut chrome=None;
+ for i in 0..zip.len(){
+ let item=zip.by_index(i)?;
+ let p=item.enclosed_name().ok_or("unsafe zip path")?;
+ if item.is_symlink(){return Err("zip links refused".into())}
+ if p.ends_with("chrome.exe"){chrome=Some(p.to_path_buf());}
+ }
+ let exe=chrome.ok_or("chrome.exe missing")?;
+ zip.extract(tmp.path())?;
+ let bin=tmp.path().join(&exe);
+ use std::io::{Read,Seek,SeekFrom};
+ let mut f=fs::File::open(&bin)?;
+ let mut header=[0;64]; f.read_exact(&mut header)?;
+ f.seek(SeekFrom::Start(u32::from_le_bytes(header[60..].try_into()?) as u64))?;
+ let mut pe=[0;6];f.read_exact(&mut pe)?;
+ if &header[..2]!=b"MZ" || pe!=*b"PE\0\0\x64\x86" || !bin.with_file_name("chrome.dll").exists(){return Err("expected Windows x64 Chromium".into())}
+ drop(f);
+ c.execute("INSERT INTO kernels VALUES(?1,?2)",params![v,Path::new("kernels").join(v).join(exe).to_str().ok_or("invalid path")?])?;
+ fs::rename(tmp.path(),dest)?;
+ }
+ list(c)
+}
+fn manage(c:&Connection,dir:&Path,a:&Value)->Result<Value>{
+ let op=a["action"].as_str().ok_or("action required")?;
+ match op{
+ "list"=>return list(c),
+ "log"=>return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',json(result)) FROM log WHERE seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?))),
+ "kernel_import"|"kernel_remove"=>return kernel(c,dir,a,op=="kernel_remove"),
+ "settings"=>{
+ for(k,v)in a["config"].as_object().ok_or("config required")?{
+ let val=v.as_i64().filter(|x|*x>0).ok_or("positive integer required")?;
+ if c.execute("UPDATE settings SET value=?1 WHERE key=?2",params![val,k])?!=1{return Err("unknown setting".into())}
+ }
+ return list(c)
+ },
+ _=>{}
+ }
+ let (mut id,mut cfg)=if matches!(op,"create"|"import"){(0,json!({"mode":"default","name":"BrowserLite"}))}else if let Some(pair)=select(c,a)?{pair}else{return list(c)};
+ match op{
+ "export"=>return Ok(cfg),
+ "default"=>{c.execute("UPDATE env SET selected=0 WHERE selected=1",[])?;c.execute("UPDATE env SET selected=1 WHERE id=?1",[id])?;},
+ "delete"=>{
+ if c.execute("UPDATE env SET cfg=NULL,selected=0 WHERE id=?1 AND owner IS NULL",[id])?!=1{return Err("close environment first".into())}
+ let path=dir.join("profiles").join(id.to_string());
+ if path.exists(){fs::remove_dir_all(path)?}
+ },
+ "create"|"import"|"copy"|"edit"|"regenerate"=>{
+ if let Some(patch)=a["config"].as_object(){cfg.as_object_mut().unwrap().extend(patch.clone())}
+ if op=="regenerate"{cfg["mode"]=json!("random");cfg["seed"]=Value::Null;}
+ match cfg["mode"].as_str(){
+ Some("random") if cfg["seed"].is_null()=>cfg["seed"]=json!(number().max(1)),
+ Some("default")=>cfg["seed"]=Value::Null,
+ Some("custom"|"random") if cfg["seed"].as_u64().is_some_and(|n|n>0&&n<=u32::MAX.into())=>{},
+ _=>return Err("invalid mode or seed".into())
+ }
+ if let Some(v)=cfg["kernel"].as_str(){kernel_path(c,v)?;}
+ if id==0||op=="copy"{id=register(c,&cfg)?}else{c.execute("UPDATE env SET cfg=?1 WHERE id=?2",params![cfg.to_string(),id])?;}
+ },
+ _=>return Err("unknown action".into())
+ }
+ Ok(json!({"id":id,"state":list(c)?}))
+}
+fn kernel_path(c:&Connection,v:&str)->Result<String>{
+ Ok(c.query_row("SELECT path FROM kernels WHERE version=?1",[v],|r|r.get(0))?)
+}
+mod runtime;
+pub use runtime::*;

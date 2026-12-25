@@ -1,0 +1,7 @@
+/target/
+/packages/dashboard/out/
+/data/
+*.zip
+*.exe
+*.pdb
+*.log

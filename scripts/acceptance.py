@@ -789,6 +789,17 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
         initialize()
         if suite=="browser":
             browser()
+        elif suite=="region":
+            def region():
+                web("open",url=base+"/page")
+                try:
+                    result=app("network_test")
+                    print("Fixture check",result)
+                    assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"}
+                    return result
+                finally:
+                    web("close")
+            check("automatic region",region)
         elif suite=="transfer":
             transfer()
         elif suite=="recovery":

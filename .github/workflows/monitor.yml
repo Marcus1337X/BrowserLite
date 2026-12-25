@@ -24,8 +24,24 @@ jobs:
           key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
       - if: hashFiles('cli/ui/monitor.slint') != ''
         run: cargo run --locked --example preview
+      - name: Check exit detection against a loopback fixture
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python -m pip install psutil --disable-pip-version-check
+          $exe=(Resolve-Path 'target/debug/BrowserLite.exe').Path
+          $archive=Join-Path $env:RUNNER_TEMP 'engine.zip'
+          Invoke-WebRequest 'https://github.com/adryfish/fingerprint-chromium/releases/download/150.0.7871.186/ungoogled-chromium_150.0.7871.186-1.1_windows_x64.zip' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03'){throw 'Chromium digest mismatch'}
+          $target=[IO.File]::Open($exe,'Append','Write','None')
+          try {
+            $source=[IO.File]::OpenRead($archive)
+            try {$source.CopyTo($target)} finally {$source.Dispose()}
+          } finally {$target.Dispose()}
+          python -u scripts/acceptance.py $exe region
       - uses: actions/upload-artifact@v4
-        if: hashFiles('preview/*.png') != ''
+        if: always() && hashFiles('preview/*.png') != ''
         with:
           name: monitor-preview
           path: preview/*.png

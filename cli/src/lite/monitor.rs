@@ -27,7 +27,11 @@ fn clock(v: &Value) -> SharedString {
         .into()
 }
 fn pair(left: &str, right: &str) -> String {
-    [left, right].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  /  ")
+    [left, right]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("  /  ")
 }
 fn profile(e: &Value) -> Profile {
     let c = &e["config"];
@@ -43,10 +47,16 @@ fn profile(e: &Value) -> Profile {
             subtitle.push_str(&format!("  #{tag}"));
         }
     }
-    let observed = if e["pendingRestart"] == 1 { &Value::Null } else { &net["observed"] };
+    let observed = if e["pendingRestart"] == 1 {
+        &Value::Null
+    } else {
+        &net["observed"]
+    };
     let brief = |key: &str| match &observed[key] {
-        Value::String(v) if matches!(v.trim(), "未设置" | "不可用" | "未提供" | "待采集") => String::new(),
-        Value::String(_) | Value::Number(_) | Value::Bool(_) => field(observed,key,""),
+        Value::String(v) if matches!(v.trim(), "未设置" | "不可用" | "未提供" | "待采集") => {
+            String::new()
+        }
+        Value::String(_) | Value::Number(_) | Value::Bool(_) => field(observed, key, ""),
         _ => String::new(),
     };
     let cores = brief("cores");
@@ -58,12 +68,15 @@ fn profile(e: &Value) -> Profile {
     let kernel = field(c, "kernel", "—");
     let platform = brief("system");
     let window = brief("window");
-    let scale = observed["scale"].as_f64().map(|s| format!("{:.0}%",s*100.)).unwrap_or_default();
+    let scale = observed["scale"]
+        .as_f64()
+        .map(|s| format!("{:.0}%", s * 100.))
+        .unwrap_or_default();
     let viewport = pair(&window, &scale);
     let proxy = field(c, "proxy", "直连");
     let ip = field(net, "ip", "");
     let location = field(net, "region", "");
-    let language = pair(&brief("language"),&brief("timezone"));
+    let language = pair(&brief("language"), &brief("timezone"));
     let mut facts = Vec::new();
     let mut details = String::new();
     let mut add = |caption: &str, content: &str| {
@@ -120,7 +133,9 @@ fn profile(e: &Value) -> Profile {
         let left = brief(first);
         let right = brief(second);
         let value = pair(&left, &right);
-        if value.is_empty() { continue; }
+        if value.is_empty() {
+            continue;
+        }
         let caption = match label.split_once(" / ") {
             Some((_, b)) if left.is_empty() => b,
             Some((a, _)) if right.is_empty() => a,
@@ -139,17 +154,24 @@ fn profile(e: &Value) -> Profile {
     }
     add("网络与地区", "");
     add("代理", &proxy);
-    for (label,key) in [("出口 IP","ip"),("地区","region"),("检测结果","status")] {
-        if let Some(value)=net[key].as_str().filter(|v| !v.trim().is_empty()) {
-            add(label,value);
+    for (label, key) in [
+        ("出口 IP", "ip"),
+        ("地区", "region"),
+        ("检测结果", "status"),
+    ] {
+        if let Some(value) = net[key].as_str().filter(|v| !v.trim().is_empty()) {
+            add(label, value);
         }
     }
     let mut section = false;
-    for (label,key) in [("分组","group"),("标签","tags"),("备注","notes")] {
-        let value=field(c,key,"");
+    for (label, key) in [("分组", "group"), ("标签", "tags"), ("备注", "notes")] {
+        let value = field(c, key, "");
         if !value.is_empty() && value != "[]" {
-            if !section { add("环境信息",""); section=true; }
-            add(label,&value);
+            if !section {
+                add("环境信息", "");
+                section = true;
+            }
+            add(label, &value);
         }
     }
     let status = field(net, "status", "启动时按出口 IP 自动检测。");
@@ -179,15 +201,17 @@ fn profile(e: &Value) -> Profile {
         cores: cores.into(),
         platform: platform.into(),
         viewport_label: match (window.is_empty(), scale.is_empty()) {
-            (false,false) => "窗口与缩放",
-            (false,true) => "窗口",
+            (false, false) => "窗口与缩放",
+            (false, true) => "窗口",
             _ => "缩放",
-        }.into(),
-        language_label: match (brief("language").is_empty(),brief("timezone").is_empty()) {
-            (false,false) => "语言与时区",
-            (false,true) => "语言",
+        }
+        .into(),
+        language_label: match (brief("language").is_empty(), brief("timezone").is_empty()) {
+            (false, false) => "语言与时区",
+            (false, true) => "语言",
             _ => "时区",
-        }.into(),
+        }
+        .into(),
         language: language.into(),
         viewport: viewport.into(),
         facts: model(facts),
@@ -205,17 +229,28 @@ fn profile_uses_only_observed_fingerprint_fields() {
     let blank = profile(&e);
     assert!(blank.cores.is_empty() && blank.viewport.is_empty() && blank.language.is_empty());
     assert!(!blank.details.contains("页面实测"));
-    e["network"]=json!({"observed":{"model":"","touch":0,"pdf":false,"vendor":null,"architecture":"x86","timezone":"Asia/Tokyo","scale":1.25}});
-    let shown=profile(&e);
-    assert_eq!(shown.viewport_label.as_str(),"缩放");
-    assert_eq!(shown.language_label.as_str(),"时区");
-    for value in ["触控点    0","PDF    否","架构    x86","缩放    125%"] {
+    e["network"] = json!({"observed":{"model":"","touch":0,"pdf":false,"vendor":null,"architecture":"x86","timezone":"Asia/Tokyo","scale":1.25}});
+    let shown = profile(&e);
+    assert_eq!(shown.viewport_label.as_str(), "缩放");
+    assert_eq!(shown.language_label.as_str(), "时区");
+    for value in ["触控点    0", "PDF    否", "架构    x86", "缩放    125%"] {
         assert!(shown.details.contains(value));
     }
-    for missing in ["未提供","待采集","型号","内存","显卡","WebGL","位数","Custom","逻辑处理器","窗口"] {
+    for missing in [
+        "未提供",
+        "待采集",
+        "型号",
+        "内存",
+        "显卡",
+        "WebGL",
+        "位数",
+        "Custom",
+        "逻辑处理器",
+        "窗口",
+    ] {
         assert!(!shown.details.contains(missing));
     }
-    e["pendingRestart"]=json!(1);
+    e["pendingRestart"] = json!(1);
     assert!(!profile(&e).details.contains("页面实测"));
 }
 fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {

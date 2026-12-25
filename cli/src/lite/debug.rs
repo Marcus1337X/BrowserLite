@@ -75,15 +75,25 @@ const METHODS: &[&str] = &[
     "BrowserLite.schedule",
 ];
 fn webgl_enabled(info: &Value) -> bool {
-    matches!(info["gpu"]["featureStatus"]["webgl"].as_str(),
-        Some("enabled" | "enabled_on" | "enabled_readback"))
+    matches!(
+        info["gpu"]["featureStatus"]["webgl"].as_str(),
+        Some("enabled" | "enabled_on" | "enabled_readback")
+    )
 }
 
 #[test]
 fn only_probe_confirmed_webgl() {
     assert!(!webgl_enabled(&Value::Null));
-    for (state, expected) in [("unavailable_off",false),("disabled_off",false),("unknown",false),("enabled",true)] {
-        assert_eq!(webgl_enabled(&json!({"gpu":{"featureStatus":{"webgl":state}}})), expected);
+    for (state, expected) in [
+        ("unavailable_off", false),
+        ("disabled_off", false),
+        ("unknown", false),
+        ("enabled", true),
+    ] {
+        assert_eq!(
+            webgl_enabled(&json!({"gpu":{"featureStatus":{"webgl":state}}})),
+            expected
+        );
     }
 }
 pub fn schema() -> Value {
@@ -124,7 +134,8 @@ pub async fn run(client: &CdpClient, sid: &str, a: &Value) -> std::result::Resul
         let status = tokio::time::timeout(
             std::time::Duration::from_secs(2),
             client.send_command("SystemInfo.getInfo", None, None),
-        ).await;
+        )
+        .await;
         let enabled = matches!(status, Ok(Ok(ref info)) if webgl_enabled(info));
         name = "Runtime.evaluate";
         let expression = format!("((allowWebGL) => {script})({enabled})");

@@ -169,7 +169,10 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         }
         if name == "agent_browser_open" && value["isError"] != true {
             let result = debug::invoke(n, &json!({"method":"BrowserLite.summary"}));
-            let fields = result.as_ref().ok().and_then(|v| v["result"]["value"].as_object());
+            let fields = result
+                .as_ref()
+                .ok()
+                .and_then(|v| v["result"]["value"].as_object());
             if let Some(fields) = fields.filter(|v| !v.is_empty()) {
                 c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=?",
                     params![json!(fields).to_string(),n])?;

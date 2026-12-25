@@ -27,57 +27,152 @@ fn clock(v: &Value) -> SharedString {
         .into()
 }
 fn profile(e: &Value) -> Profile {
-    let c=&e["config"];
-    let net=&e["network"];
-    let pending=e["pendingRestart"]==1;
-    let running=!e["owner"].is_null();
-    let observed=if pending { &Value::Null } else { &net["observed"] };
-    let key=e["id"].to_string();
-    let mut left=Vec::new();
-    let mut right=Vec::new();
-    let mut details=String::new();
-    let mut group=|index:i32, heading:&str, fields:&[(&str,&Value,&str)]| {
-        let mut rows=Vec::new();
-        for &(label,value,unit) in fields {
-            let mut content=match value {
-                Value::Bool(b)=>if *b {"是"}else{"否"}.to_string(),
-                Value::Number(n)=>n.to_string(),
-                Value::String(s) if !s.trim().is_empty()=>s.trim().to_string(),
-                _=>continue,
+    let c = &e["config"];
+    let net = &e["network"];
+    let pending = e["pendingRestart"] == 1;
+    let running = !e["owner"].is_null();
+    let observed = if pending {
+        &Value::Null
+    } else {
+        &net["observed"]
+    };
+    let key = e["id"].to_string();
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut details = String::new();
+    let mut group = |index: i32, heading: &str, fields: &[(&str, &Value, &str)]| {
+        let mut rows = Vec::new();
+        for &(label, value, unit) in fields {
+            let mut content = match value {
+                Value::Bool(b) => if *b { "是" } else { "否" }.to_string(),
+                Value::Number(n) => n.to_string(),
+                Value::String(s) if !s.trim().is_empty() => s.trim().to_string(),
+                _ => continue,
             };
             content.push_str(unit);
-            if rows.is_empty(){details.push_str(&format!("{heading}\n"));}
+            if rows.is_empty() {
+                details.push_str(&format!("{heading}\n"));
+            }
             details.push_str(&format!("{label}    {content}\n"));
-            rows.push(Fact{caption:label.into(),content:content.into()});
+            rows.push(Fact {
+                caption: label.into(),
+                content: content.into(),
+            });
         }
         if !rows.is_empty() {
-            let side=if index%2==0 {&mut left} else {&mut right};
-            side.push(Group{heading:heading.into(),kind:index,rows:model(rows)});
+            let side = if index % 2 == 0 {
+                &mut left
+            } else {
+                &mut right
+            };
+            side.push(Group {
+                heading: heading.into(),
+                kind: index,
+                rows: model(rows),
+            });
         }
     };
-    group(0,"基础信息",&[("环境编号",&e["id"],""),("指纹种子",&c["seed"],""),("内核版本",&c["kernel"],"")]);
-    group(1,"系统",&[("操作系统",&observed["system"],""),("User-Agent",&observed["userAgent"],""),("平台",&observed["platform"],"")]);
-    group(2,"硬件",&[("CPU 核心数",&observed["cores"],""),("设备内存",&observed["memory"]," GiB")]);
-    group(3,"显示",&[("屏幕分辨率",&observed["screen"],""),("可用区域",&observed["available"],""),("DPR",&observed["scale"],"")]);
-    group(4,"GPU",&[("WebGL Vendor",&observed["vendor"],""),("Renderer",&observed["renderer"],"")]);
-    group(5,"音频",&[("采样率",&observed["sampleRate"]," Hz"),("通道数量",&observed["channels"],"")]);
-    group(6,"区域",&[("时区",&observed["timezone"],""),("语言",&observed["language"],"")]);
+    group(
+        0,
+        "基础信息",
+        &[
+            ("环境编号", &e["id"], ""),
+            ("指纹种子", &c["seed"], ""),
+            ("内核版本", &c["kernel"], ""),
+        ],
+    );
+    group(
+        1,
+        "系统",
+        &[
+            ("操作系统", &observed["system"], ""),
+            ("User-Agent", &observed["userAgent"], ""),
+            ("平台", &observed["platform"], ""),
+        ],
+    );
+    group(
+        2,
+        "硬件",
+        &[
+            ("CPU 核心数", &observed["cores"], ""),
+            ("设备内存", &observed["memory"], " GiB"),
+        ],
+    );
+    group(
+        3,
+        "显示",
+        &[
+            ("屏幕分辨率", &observed["screen"], ""),
+            ("可用区域", &observed["available"], ""),
+            ("DPR", &observed["scale"], ""),
+        ],
+    );
+    group(
+        4,
+        "GPU",
+        &[
+            ("WebGL Vendor", &observed["vendor"], ""),
+            ("Renderer", &observed["renderer"], ""),
+        ],
+    );
+    group(
+        5,
+        "音频",
+        &[
+            ("采样率", &observed["sampleRate"], " Hz"),
+            ("通道数量", &observed["channels"], ""),
+        ],
+    );
+    group(
+        6,
+        "区域",
+        &[
+            ("时区", &observed["timezone"], ""),
+            ("语言", &observed["language"], ""),
+        ],
+    );
     if running {
-        group(7,"运行环境",&[("Headless",&net["headless"],""),("启动时间",&net["startedAt"],"")]);
+        group(
+            7,
+            "运行环境",
+            &[
+                ("Headless", &net["headless"], ""),
+                ("启动时间", &net["startedAt"], ""),
+            ],
+        );
     }
-    Profile { key:key.into(),label:field(c,"name","未命名").into(),running,primary:e["default"]==1,pending,left_groups:model(left),right_groups:model(right),details:details.into() }
+    Profile {
+        key: key.into(),
+        label: field(c, "name", "未命名").into(),
+        running,
+        primary: e["default"] == 1,
+        pending,
+        left_groups: model(left),
+        right_groups: model(right),
+        details: details.into(),
+    }
 }
 #[test]
 fn monitor_limits_fields_to_available_values() {
-    let mut e=json!({"id":123456,"owner":9,"config":{"seed":123,"kernel":"159","cores":42,"proxy":"hidden"},"network":{"headless":false,"startedAt":"2026-12-25 12:34:56","observed":{"vendor":null,"renderer":"","channels":2,"sampleRate":48000,"memory":8,"scale":1.25,"language":"zh-CN","touch":0,"userAgent":"UA full"}}});
-    let shown=profile(&e);
-    for value in ["Headless    否","通道数量    2","采样率    48000 Hz","DPR    1.25","User-Agent    UA full","设备内存    8 GiB","语言    zh-CN"] {
+    let mut e = json!({"id":123456,"owner":9,"config":{"seed":123,"kernel":"159","cores":42,"proxy":"hidden"},"network":{"headless":false,"startedAt":"2026-12-25 12:34:56","observed":{"vendor":null,"renderer":"","channels":2,"sampleRate":48000,"memory":8,"scale":1.25,"language":"zh-CN","touch":0,"userAgent":"UA full"}}});
+    let shown = profile(&e);
+    for value in [
+        "Headless    否",
+        "通道数量    2",
+        "采样率    48000 Hz",
+        "DPR    1.25",
+        "User-Agent    UA full",
+        "设备内存    8 GiB",
+        "语言    zh-CN",
+    ] {
         assert!(shown.details.contains(value));
     }
-    for missing in ["WebGL","GPU","触控","hidden","CPU","未提供","时区"] {assert!(!shown.details.contains(missing));}
-    e["pendingRestart"]=json!(1);
-    e["owner"]=Value::Null;
-    let hidden=profile(&e);
+    for missing in ["WebGL", "GPU", "触控", "hidden", "CPU", "未提供", "时区"] {
+        assert!(!shown.details.contains(missing));
+    }
+    e["pendingRestart"] = json!(1);
+    e["owner"] = Value::Null;
+    let hidden = profile(&e);
     assert!(!hidden.details.contains("运行环境") && !hidden.details.contains("音频"));
 }
 fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
@@ -232,15 +327,20 @@ pub fn gui() -> Result<()> {
     let ui = Monitor::new()?;
     let exe = env::current_exe()?;
     let weak = ui.as_weak();
-    ui.on_move_by(move |x,y| {
-        if let Some(w)=weak.upgrade() {
-            let window=w.window();
-            let pos=window.position();
-            let scale=window.scale_factor();
-            window.set_position(slint::PhysicalPosition::new(pos.x+(x*scale).round() as i32,pos.y+(y*scale).round() as i32));
+    ui.on_move_by(move |x, y| {
+        if let Some(w) = weak.upgrade() {
+            let window = w.window();
+            let pos = window.position();
+            let scale = window.scale_factor();
+            window.set_position(slint::PhysicalPosition::new(
+                pos.x + (x * scale).round() as i32,
+                pos.y + (y * scale).round() as i32,
+            ));
         }
     });
-    ui.on_close_window(|| { let _=slint::quit_event_loop(); });
+    ui.on_close_window(|| {
+        let _ = slint::quit_event_loop();
+    });
     let path = exe.to_string_lossy();
     ui.set_codex(
         format!(

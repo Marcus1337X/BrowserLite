@@ -140,9 +140,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.set_profiles(ModelRc::new(VecModel::from(vec![first.clone()])));
                 ui.window().set_size(slint::LogicalSize::new(760., 462.));
             } else {
-                ui.set_page(if i==2 {1} else {0});
-                ui.set_show_logs(i==3);
-                if i==1 {ui.set_selection(1);}
+                ui.set_page(if i == 2 { 1 } else { 0 });
+                ui.set_show_logs(i == 3);
+                if i == 1 {
+                    ui.set_selection(1);
+                }
             }
         },
     );

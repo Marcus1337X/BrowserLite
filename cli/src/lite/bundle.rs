@@ -93,9 +93,12 @@ pub fn prepare() -> Result<()> {
     tx.execute("UPDATE env SET cfg=json_remove(cfg,'$.language','$.timezone','$.locale') WHERE cfg IS NOT NULL AND (json_type(cfg,'$.language') IS NOT NULL OR json_type(cfg,'$.timezone') IS NOT NULL OR json_type(cfg,'$.locale') IS NOT NULL)",[])?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")?;
     if tx.execute("INSERT OR IGNORE INTO migrations VALUES('chromix-159')", [])? == 1 {
-        let previous="150.0.7871.186";
+        let previous = "150.0.7871.186";
         tx.execute("DELETE FROM exit_info WHERE env IN (SELECT id FROM env WHERE json_extract(cfg,'$.kernel')=?)",[previous])?;
-        tx.execute("UPDATE env SET cfg=json_set(cfg,'$.kernel',?1) WHERE json_extract(cfg,'$.kernel')=?2", [VERSION, previous])?;
+        tx.execute(
+            "UPDATE env SET cfg=json_set(cfg,'$.kernel',?1) WHERE json_extract(cfg,'$.kernel')=?2",
+            [VERSION, previous],
+        )?;
     }
     tx.commit()?;
     Ok(())

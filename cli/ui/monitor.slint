@@ -349,15 +349,15 @@ export component Monitor inherits Window {
                             }
                             HorizontalLayout {
                                 spacing: 16px;
-                                Field { width: (root.width - 310px) / 3; label: "指纹种子"; value: root.current.seed; }
-                                Field { width: (root.width - 310px) / 3; label: "平台"; value: root.current.platform; }
-                                Field { width: (root.width - 310px) / 3; label: "语言 / 时区"; value: root.current.language; }
+                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "指纹种子"; value: root.current.seed; }
+                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "平台"; value: root.current.platform; }
+                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "语言 / 时区"; value: root.current.language; }
                             }
                             HorizontalLayout {
                                 spacing: 16px;
-                                Field { width: (root.width - 310px) / 3; label: "内核版本"; value: root.current.kernel; }
-                                Field { width: (root.width - 310px) / 3; label: "视口 / 缩放"; value: root.current.viewport; }
-                                Field { width: (root.width - 310px) / 3; label: "代理"; value: root.current.proxy; }
+                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "内核版本"; value: root.current.kernel; }
+                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "视口 / 缩放"; value: root.current.viewport; }
+                                Field { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "代理"; value: root.current.proxy; }
                             }
                             Sub { text: "出口检测   " + root.current.network + "     " + root.current.checked; height: 20px; }
                         }
@@ -367,10 +367,10 @@ export component Monitor inherits Window {
                     spacing: 16px;
                     HorizontalLayout {
                         spacing: 12px;
-                        Metric { width: (root.width - 280px) / 4; label: "活动实例"; glyph: "\u{E71D}"; value: root.running + " / " + root.limit; }
-                        Metric { width: (root.width - 280px) / 4; label: "CPU"; glyph: "\u{E9D9}"; value: root.cpu; }
-                        Metric { width: (root.width - 280px) / 4; label: "内存工作集"; glyph: "\u{E950}"; value: root.memory; }
-                        Metric { width: (root.width - 280px) / 4; label: "数据目录"; glyph: "\u{E8B7}"; value: root.disk; }
+                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "活动实例"; glyph: "\u{E71D}"; value: root.running + " / " + root.limit; }
+                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "CPU"; glyph: "\u{E9D9}"; value: root.cpu; }
+                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "内存工作集"; glyph: "\u{E950}"; value: root.memory; }
+                        Metric { min-width: 0px; preferred-width: 1px; horizontal-stretch: 1; label: "数据目录"; glyph: "\u{E8B7}"; value: root.disk; }
                     }
                     Records { rows: root.processes; heading: "本机进程"; empty: "暂无活动进程"; }
                 }

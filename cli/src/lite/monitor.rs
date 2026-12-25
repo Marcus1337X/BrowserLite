@@ -351,12 +351,7 @@ fn render(ui: &Monitor, all: &RefCell<Vec<Profile>>, s: Value) {
         });
     }
     ui.set_ready(true);
-    ui.set_updated(
-        chrono::Local::now()
-            .format("%H:%M:%S")
-            .to_string()
-            .into(),
-    );
+    ui.set_updated(chrono::Local::now().format("%H:%M:%S").to_string().into());
     ui.set_message("".into());
 }
 

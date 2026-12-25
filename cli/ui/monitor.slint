@@ -386,7 +386,7 @@ export component Monitor inherits Window {
                                 Rectangle { horizontal-stretch: 1; }
                                 Action { glyph: "\u{E8C8}"; label: "复制配置"; accent: true; activate => { root.copy(root.alternate ? root.claude : root.codex); } }
                             }
-                            TextEdit { text: root.alternate ? root.claude : root.codex; read-only: true; font-family: "Consolas"; font-size: 14px; }
+                            TextEdit { text: root.alternate ? root.claude : root.codex; read-only: true; font-size: 14px; }
                         }
                     }
                     VerticalLayout {

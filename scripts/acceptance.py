@@ -620,7 +620,13 @@ def recovery():
     web("open",url=base+"/page")
     assert js("document.title")=="BrowserLite"
     app("record_stop")
-    web("close")
+    # Kill only the client on a second launch. Its daemon must reap the browser.
+    proc.kill()
+    proc.wait(timeout=10)
+    eventually(lambda:not tracked(),20)
+    proc=subprocess.Popen([exe,"--mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8")
+    initialize()
+    assert not app("list")["environments"][0]["owner"]
     return recovered
 
 
@@ -647,6 +653,9 @@ def cycle():
 with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     base=f"http://127.0.0.1:{server.server_port}"
+    # Only Windows components are visible via PATH to the app and its children.
+    win=Path(os.environ["SystemRoot"])
+    os.environ["PATH"]=os.pathsep.join(str(x) for x in (win/"System32",win,win/"System32/WindowsPowerShell/v1.0"))
     proc=subprocess.Popen([exe,"--mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf8")
     if suite in ("cycles","recovery"):
         import win32api

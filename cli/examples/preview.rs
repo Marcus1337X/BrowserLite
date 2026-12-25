@@ -89,12 +89,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.show()?;
     let weak = ui.as_weak();
     let mut i = 0;
+    let mut entered = None::<std::time::Instant>;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(500),
         move || {
             let ui = weak.unwrap();
+            if i == 6 {
+                let start = entered.get_or_insert_with(|| {
+                    ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                        position: slint::LogicalPosition::new(652., 27.),
+                    });
+                    std::time::Instant::now()
+                });
+                let elapsed = start.elapsed().as_millis();
+                if elapsed < 2900 {
+                    assert!(ui.get_active_tip().is_empty(), "hint appeared too early");
+                }
+                if elapsed < 3300 {
+                    return;
+                }
+                assert!(ui.get_active_tip().contains("种子"), "missing delayed hint");
+            }
+            if i == 7 {
+                assert!(ui.get_active_tip().is_empty(), "hint persisted after pointer exit");
+                println!("Delayed hint verified before, during, and after hover");
+                slint::quit_event_loop().unwrap();
+                return;
+            }
             let pixels = ui.window().take_snapshot().unwrap();
             image::save_buffer(
                 format!("preview/{i}.png"),
@@ -105,8 +128,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .unwrap();
             i += 1;
-            if i == 6 {
-                slint::quit_event_loop().unwrap();
+            if i == 7 {
+                ui.window().dispatch_event(slint::platform::WindowEvent::PointerExited);
+            } else if i == 6 {
+                ui.set_dialog_title("".into());
             } else if i == 5 {
                 ui.set_facts(ModelRc::new(VecModel::from(
                     [

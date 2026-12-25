@@ -307,6 +307,7 @@ export component Monitor inherits Window {
     in-out property <string> dialog-body;
     in-out property <[Fact]> facts;
     in-out property <string> toast;
+    out property <string> active-tip: Help.message;
     private property <Profile> current: profiles[selection];
     callback copy(string);
     callback refresh();

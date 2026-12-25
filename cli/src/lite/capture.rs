@@ -1,194 +1,364 @@
 use super::*;
+use crate::native::cdp::{client::CdpClient, types::CdpEvent};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use sha2::{Digest,Sha256};
-use std::io::{self,Read,Seek,SeekFrom,Write};
-use crate::native::cdp::{client::CdpClient,types::CdpEvent};
-use std::{collections::HashMap,sync::{Arc,atomic::Ordering}};
+use sha2::{Digest, Sha256};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::{
+    collections::HashMap,
+    sync::{atomic::Ordering, Arc},
+};
 
 #[derive(Default)]
 struct Progress {
-    bytes:u64,
-    hash:Sha256,
+    bytes: u64,
+    hash: Sha256,
 }
 impl Progress {
-    fn append(&mut self,out:&mut impl Write,mut chunk:&[u8])->io::Result<()> {
+    fn append(&mut self, out: &mut impl Write, mut chunk: &[u8]) -> io::Result<()> {
         while !chunk.is_empty() {
             match out.write(chunk) {
-                Ok(0)=>return Err(io::ErrorKind::WriteZero.into()),
-                Ok(n)=>{self.hash.update(&chunk[..n]);self.bytes+=n as u64;chunk=&chunk[n..];}
-                Err(e) if e.kind()==io::ErrorKind::Interrupted=>continue,
-                Err(e)=>return Err(e)
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    self.hash.update(&chunk[..n]);
+                    self.bytes += n as u64;
+                    chunk = &chunk[n..];
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
             }
         }
         Ok(())
     }
 }
-struct Body{
-    seq:i64,
-    file:fs::File,
-    progress:Progress,
-    expected:u64,
-    failure:Option<String>,
+struct Body {
+    seq: i64,
+    file: fs::File,
+    progress: Progress,
+    expected: u64,
+    failure: Option<String>,
 }
-impl Body{
-    fn open(c:&Connection,dir:&Path,id:i64,event:&CdpEvent,kind:&str,meta:&Value)->Result<Self>{
-        let name=uuid::Uuid::new_v4().to_string();
-        c.execute("INSERT INTO bodies(env,tab,request,kind,url,meta,file) VALUES(?,?,?,?,?,?,?)",
-        params![id,event.session_id,event.params["requestId"].as_str(),kind,meta["url"].as_str(),meta.to_string(),name])?;
-        let seq=c.last_insert_rowid();
-        let file=fs::File::create_new(dir.join(name)).inspect_err(|e|{
-            let _=c.execute("UPDATE bodies SET error=? WHERE seq=?",params![e.to_string(),seq]);
+impl Body {
+    fn open(
+        c: &Connection,
+        dir: &Path,
+        id: i64,
+        event: &CdpEvent,
+        kind: &str,
+        meta: &Value,
+    ) -> Result<Self> {
+        let name = uuid::Uuid::new_v4().to_string();
+        c.execute(
+            "INSERT INTO bodies(env,tab,request,kind,url,meta,file) VALUES(?,?,?,?,?,?,?)",
+            params![
+                id,
+                event.session_id,
+                event.params["requestId"].as_str(),
+                kind,
+                meta["url"].as_str(),
+                meta.to_string(),
+                name
+            ],
+        )?;
+        let seq = c.last_insert_rowid();
+        let file = fs::File::create_new(dir.join(name)).inspect_err(|e| {
+            let _ = c.execute(
+                "UPDATE bodies SET error=? WHERE seq=?",
+                params![e.to_string(), seq],
+            );
         })?;
-        Ok(Self{seq,file,progress:Progress::default(),expected:0,failure:None})
+        Ok(Self {
+            seq,
+            file,
+            progress: Progress::default(),
+            expected: 0,
+            failure: None,
+        })
     }
-    fn encoded(&mut self,s:&str){
-        if self.failure.is_some(){return}
-        for part in s.as_bytes().chunks(64*1024){
-            let result=STANDARD.decode(part).map_err(io::Error::other).and_then(|bytes|self.progress.append(&mut self.file,&bytes));
-            if let Err(e)=result{self.failure=Some(e.to_string());break;}
+    fn encoded(&mut self, s: &str) {
+        if self.failure.is_some() {
+            return;
+        }
+        for part in s.as_bytes().chunks(64 * 1024) {
+            let result = STANDARD
+                .decode(part)
+                .map_err(io::Error::other)
+                .and_then(|bytes| self.progress.append(&mut self.file, &bytes));
+            if let Err(e) = result {
+                self.failure = Some(e.to_string());
+                break;
+            }
         }
     }
-    fn finish(mut self,c:&Connection,reason:Option<&str>)->rusqlite::Result<()>{
-        let mut error=self.failure.or_else(||reason.map(str::to_owned));
-        if self.progress.bytes!=self.expected{error.get_or_insert_with(||format!("source supplied {} of {} bytes",self.progress.bytes,self.expected));}
-        if let Err(e)=self.file.sync_data(){error.get_or_insert_with(||e.to_string());}
-        c.execute("UPDATE bodies SET bytes=?,sha256=?,complete=?,error=? WHERE seq=?",params![self.progress.bytes,hex::encode(self.progress.hash.finalize()),error.is_none(),error,self.seq])?;
+    fn finish(mut self, c: &Connection, reason: Option<&str>) -> rusqlite::Result<()> {
+        let mut error = self.failure.or_else(|| reason.map(str::to_owned));
+        if self.progress.bytes != self.expected {
+            error.get_or_insert_with(|| {
+                format!(
+                    "source supplied {} of {} bytes",
+                    self.progress.bytes, self.expected
+                )
+            });
+        }
+        if let Err(e) = self.file.sync_data() {
+            error.get_or_insert_with(|| e.to_string());
+        }
+        c.execute(
+            "UPDATE bodies SET bytes=?,sha256=?,complete=?,error=? WHERE seq=?",
+            params![
+                self.progress.bytes,
+                hex::encode(self.progress.hash.finalize()),
+                error.is_none(),
+                error,
+                self.seq
+            ],
+        )?;
         Ok(())
     }
 }
 
-pub fn query(c:&Connection,dir:&Path,id:i64,a:&Value)->Result<Value>{
-    let settings=|key:&str|c.query_row("SELECT value FROM settings WHERE key=?",[key],|r|r.get::<_,i64>(0));
-    let used=c.query_row("SELECT coalesce(sum(bytes),0) FROM bodies",[],|r|r.get::<_,i64>(0))?;
-    if a["action"]=="bodies"{
+pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
+    let settings = |key: &str| {
+        c.query_row("SELECT value FROM settings WHERE key=?", [key], |r| {
+            r.get::<_, i64>(0)
+        })
+    };
+    let used = c.query_row("SELECT coalesce(sum(bytes),0) FROM bodies", [], |r| {
+        r.get::<_, i64>(0)
+    })?;
+    if a["action"] == "bodies" {
         let mut stmt=c.prepare("SELECT json_object('seq',seq,'time',at,'tab',tab,'request',request,'url',url,'kind',kind,'bytes',bytes,'sha256',sha256,'complete',complete,'error',error) FROM bodies WHERE env=? AND seq>? AND instr(url,?)>0 ORDER BY seq LIMIT ?")?;
-        let data=stmt.query_map(params![id,a["after"].as_i64().unwrap_or(0),a["url"].as_str().unwrap_or(""),settings("pageSize")?],|r|r.get::<_,String>(0))?;
-        let entries=data.map(|s|Ok(serde_json::from_str::<Value>(&s?)?)).collect::<Result<Vec<_>>>()?;
-        return Ok(json!({"entries":entries,"usedBytes":used,"warning":used>=settings("warningBytes")?}))
+        let data = stmt.query_map(
+            params![
+                id,
+                a["after"].as_i64().unwrap_or(0),
+                a["url"].as_str().unwrap_or(""),
+                settings("pageSize")?
+            ],
+            |r| r.get::<_, String>(0),
+        )?;
+        let entries = data
+            .map(|s| Ok(serde_json::from_str::<Value>(&s?)?))
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(
+            json!({"entries":entries,"usedBytes":used,"warning":used>=settings("warningBytes")?}),
+        );
     }
-    let seq=a["seq"].as_i64().ok_or("seq required")?;
-    type Record=(String,bool,Option<String>,Option<String>,String);
-    let (file,complete,error,hash,meta):Record=c.query_row("SELECT file,complete,error,sha256,meta FROM bodies WHERE env=? AND seq=?",params![id,seq],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
-    let mut f=fs::File::open(dir.join("bodies").join(file))?;
-    let total=f.metadata()?.len();
-    let offset=a["offset"].as_u64().unwrap_or_default();
-    if offset>total{return Err("offset exceeds body length".into())}
+    let seq = a["seq"].as_i64().ok_or("seq required")?;
+    type Record = (String, bool, Option<String>, Option<String>, String);
+    let (file, complete, error, hash, meta): Record = c.query_row(
+        "SELECT file,complete,error,sha256,meta FROM bodies WHERE env=? AND seq=?",
+        params![id, seq],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )?;
+    let mut f = fs::File::open(dir.join("bodies").join(file))?;
+    let total = f.metadata()?.len();
+    let offset = a["offset"].as_u64().unwrap_or_default();
+    if offset > total {
+        return Err("offset exceeds body length".into());
+    }
     f.seek(SeekFrom::Start(offset))?;
-    let size=a["limit"].as_u64().unwrap_or(settings("previewBytes")? as u64).clamp(1,4*1024*1024);
-    let mut buf=vec![0;(total-offset).min(size) as usize];
+    let size = a["limit"]
+        .as_u64()
+        .unwrap_or(settings("previewBytes")? as u64)
+        .clamp(1, 4 * 1024 * 1024);
+    let mut buf = vec![0; (total - offset).min(size) as usize];
     f.read_exact(&mut buf)?;
-    let next=offset+buf.len() as u64;
-    Ok(json!({"seq":seq,"meta":serde_json::from_str::<Value>(&meta)?,"bytes":total,"complete":complete,"error":error,"sha256":hash,"base64":STANDARD.encode(buf),"offset":offset,"next":(next<total).then_some(next)}))
+    let next = offset + buf.len() as u64;
+    Ok(
+        json!({"seq":seq,"meta":serde_json::from_str::<Value>(&meta)?,"bytes":total,"complete":complete,"error":error,"sha256":hash,"base64":STANDARD.encode(buf),"offset":offset,"next":(next<total).then_some(next)}),
+    )
 }
 
-fn upload(body:&mut Body,req:&Value){
-    let length=req["headers"].as_object().and_then(|h|h.iter().find(|(k,_)|k.eq_ignore_ascii_case("content-length"))).and_then(|(_,v)|v.as_str()?.parse::<u64>().ok());
-    if let Some(parts)=req["postDataEntries"].as_array(){
-        for part in parts{
-            if let Some(s)=part["bytes"].as_str(){body.encoded(s)}
-            else{body.failure=Some("upload entry missing from CDP".into());break;}
+fn upload(body: &mut Body, req: &Value) {
+    let length = req["headers"]
+        .as_object()
+        .and_then(|h| {
+            h.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        })
+        .and_then(|(_, v)| v.as_str()?.parse::<u64>().ok());
+    if let Some(parts) = req["postDataEntries"].as_array() {
+        for part in parts {
+            if let Some(s) = part["bytes"].as_str() {
+                body.encoded(s)
+            } else {
+                body.failure = Some("upload entry missing from CDP".into());
+                break;
+            }
         }
-    }else if let Some(s)=req["postData"].as_str(){
-        if let Err(e)=body.progress.append(&mut body.file,s.as_bytes()){body.failure=Some(e.to_string());}
-    }else{body.failure=Some("CDP did not supply upload bytes".into());}
-    body.expected=length.unwrap_or(body.progress.bytes);
-    if length.is_none(){body.failure.get_or_insert_with(||"upload length not verified".into());}
+    } else if let Some(s) = req["postData"].as_str() {
+        if let Err(e) = body.progress.append(&mut body.file, s.as_bytes()) {
+            body.failure = Some(e.to_string());
+        }
+    } else {
+        body.failure = Some("CDP did not supply upload bytes".into());
+    }
+    body.expected = length.unwrap_or(body.progress.bytes);
+    if length.is_none() {
+        body.failure
+            .get_or_insert_with(|| "upload length not verified".into());
+    }
 }
-pub fn attach(client:&Arc<CdpClient>){
-    let Some(id)=env::var("BROWSERLITE_CAPTURE").ok().and_then(|s|s.parse::<i64>().ok()) else{return};
-    let (mut events,lost)=client.subscribe_methods_bounded_with_loss(&["Network.requestWillBeSent","Network.responseReceived","Network.dataReceived","Network.loadingFinished","Network.loadingFailed"],128);
-    let weak=Arc::downgrade(client);
-    tokio::spawn(async move{
-        let dir=root().join("bodies");
-        let Ok(c)=db(&root()) else{return};
-        let mut open=HashMap::<(Option<String>,String),Body>::new();
-        while let Some(event)=events.recv().await{
-            if lost.swap(false,Ordering::SeqCst){
-                for (_,b) in open.drain(){let _=b.finish(&c,Some("CDP queue overflow"));}
+pub fn attach(client: &Arc<CdpClient>) {
+    let Some(id) = env::var("BROWSERLITE_CAPTURE")
+        .ok()
+        .and_then(|s| s.parse::<i64>().ok())
+    else {
+        return;
+    };
+    let (mut events, lost) = client.subscribe_methods_bounded_with_loss(
+        &[
+            "Network.requestWillBeSent",
+            "Network.responseReceived",
+            "Network.dataReceived",
+            "Network.loadingFinished",
+            "Network.loadingFailed",
+        ],
+        128,
+    );
+    let weak = Arc::downgrade(client);
+    tokio::spawn(async move {
+        let dir = root().join("bodies");
+        let Ok(c) = db(&root()) else { return };
+        let mut open = HashMap::<(Option<String>, String), Body>::new();
+        while let Some(event) = events.recv().await {
+            if lost.swap(false, Ordering::SeqCst) {
+                for (_, b) in open.drain() {
+                    let _ = b.finish(&c, Some("CDP queue overflow"));
+                }
                 let _=c.execute("INSERT INTO log(id,tool,args,result) VALUES(?,'capture','{}','{\"error\":\"CDP queue overflow\"}')",[id]);
             }
-            let p=&event.params;
-            let Some(request)=p["requestId"].as_str() else{continue};
-            let key=(event.session_id.clone(),request.to_owned());
-            match event.method.as_str(){
-                "Network.requestWillBeSent"=>{
-                    if let Some(b)=open.remove(&key){let _=b.finish(&c,Some("redirect before end"));}
-                    if p["request"]["hasPostData"]==true{
-                        let Ok(mut b)=Body::open(&c,&dir,id,&event,"request",&p["request"]) else{continue};
-                            upload(&mut b,&p["request"]);
-                            let _=b.finish(&c,None);
+            let p = &event.params;
+            let Some(request) = p["requestId"].as_str() else {
+                continue;
+            };
+            let key = (event.session_id.clone(), request.to_owned());
+            match event.method.as_str() {
+                "Network.requestWillBeSent" => {
+                    if let Some(b) = open.remove(&key) {
+                        let _ = b.finish(&c, Some("redirect before end"));
+                    }
+                    if p["request"]["hasPostData"] == true {
+                        let Ok(mut b) = Body::open(&c, &dir, id, &event, "request", &p["request"])
+                        else {
+                            continue;
+                        };
+                        upload(&mut b, &p["request"]);
+                        let _ = b.finish(&c, None);
                     }
                 }
-                "Network.responseReceived"=>{
-                    let Some(client)=weak.upgrade() else{break};
-                    let Ok(mut b)=Body::open(&c,&dir,id,&event,"response",&p["response"]) else{continue};
-                    match client.send_command("Network.streamResourceContent",Some(json!({"requestId":request})),event.session_id.as_deref()).await{
-                        Ok(data)=>match data["bufferedData"].as_str(){
-                            Some(s)=>b.encoded(s),
-                            None=>b.failure=Some("missing bufferedData".into()),
+                "Network.responseReceived" => {
+                    let Some(client) = weak.upgrade() else { break };
+                    let Ok(mut b) = Body::open(&c, &dir, id, &event, "response", &p["response"])
+                    else {
+                        continue;
+                    };
+                    match client
+                        .send_command(
+                            "Network.streamResourceContent",
+                            Some(json!({"requestId":request})),
+                            event.session_id.as_deref(),
+                        )
+                        .await
+                    {
+                        Ok(data) => match data["bufferedData"].as_str() {
+                            Some(s) => b.encoded(s),
+                            None => b.failure = Some("missing bufferedData".into()),
                         },
-                        Err(e)=>b.failure=Some(e)
+                        Err(e) => b.failure = Some(e),
                     }
-                    open.insert(key,b);
+                    open.insert(key, b);
                 }
-                "Network.dataReceived"=>{
-                    if let Some(b)=open.get_mut(&key){
-                        b.expected+=p["dataLength"].as_u64().unwrap_or(0);
-                        if let Some(s)=p["data"].as_str(){b.encoded(s)}
+                "Network.dataReceived" => {
+                    if let Some(b) = open.get_mut(&key) {
+                        b.expected += p["dataLength"].as_u64().unwrap_or(0);
+                        if let Some(s) = p["data"].as_str() {
+                            b.encoded(s)
+                        }
                     }
                 }
-                _=>{
-                    if let Some(b)=open.remove(&key){
-                        let issue=if event.method=="Network.loadingFailed"{Some(p["errorText"].as_str().unwrap_or("transfer interrupted"))}else{None};
-                        let _=b.finish(&c,issue);
+                _ => {
+                    if let Some(b) = open.remove(&key) {
+                        let issue = if event.method == "Network.loadingFailed" {
+                            Some(p["errorText"].as_str().unwrap_or("transfer interrupted"))
+                        } else {
+                            None
+                        };
+                        let _ = b.finish(&c, issue);
                     }
                 }
             }
         }
-        for (_,b) in open{let _=b.finish(&c,Some("CDP disconnected"));}
+        for (_, b) in open {
+            let _ = b.finish(&c, Some("CDP disconnected"));
+        }
     });
 }
 
 #[cfg(test)]
-mod tests{
+mod tests {
     use super::*;
     #[test]
-    fn short_write_counts_only_saved_bytes(){
-        let mut p=Progress::default();
-        let mut storage=[0u8;3];
-        let error=p.append(&mut storage.as_mut_slice(),b"abcdef").unwrap_err();
-        assert_eq!(error.kind(),io::ErrorKind::WriteZero);
-        assert_eq!(p.bytes,3);
-        assert_eq!(storage,*b"abc");
-        assert_eq!(p.hash.finalize(),Sha256::digest(b"abc"));
+    fn short_write_counts_only_saved_bytes() {
+        let mut p = Progress::default();
+        let mut storage = [0u8; 3];
+        let error = p
+            .append(&mut storage.as_mut_slice(), b"abcdef")
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+        assert_eq!(p.bytes, 3);
+        assert_eq!(storage, *b"abc");
+        assert_eq!(p.hash.finalize(), Sha256::digest(b"abc"));
     }
     #[test]
-    fn segmented_reads_preserve_partial_data_and_report_interruptions()->Result<()>{
-        let tmp=tempfile::tempdir()?;
-        let root=tmp.path();
-        let c=db(root)?;
-        let dir=root.join("bodies");
+    fn segmented_reads_preserve_partial_data_and_report_interruptions() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let c = db(root)?;
+        let dir = root.join("bodies");
         fs::create_dir(&dir)?;
-        let event=CdpEvent{method:"Network.responseReceived".into(),session_id:Some("tab".into()),params:json!({"requestId":"r1"})};
-        for (expected,reason,success) in [(5,None,true),(6,None,false),(5,Some("interrupted"),false)]{
-            let mut b=Body::open(&c,&dir,123456,&event,"response",&json!({"url":"http://localhost/"}))?;
-            let seq=b.seq;
-            b.expected=expected;
-            b.encoded(&STANDARD.encode([0,1,255]));
-            b.encoded(&STANDARD.encode([3,4]));
-            b.finish(&c,reason)?;
-            let mut bytes=vec![];
-            let mut offset=0;
-            loop{
-                let v=query(&c,root,123456,&json!({"action":"body","seq":seq,"offset":offset,"limit":2}))?;
-                assert_eq!(v["complete"],success);
-                assert_eq!(v["error"].is_null(),success);
+        let event = CdpEvent {
+            method: "Network.responseReceived".into(),
+            session_id: Some("tab".into()),
+            params: json!({"requestId":"r1"}),
+        };
+        for (expected, reason, success) in [
+            (5, None, true),
+            (6, None, false),
+            (5, Some("interrupted"), false),
+        ] {
+            let mut b = Body::open(
+                &c,
+                &dir,
+                123456,
+                &event,
+                "response",
+                &json!({"url":"http://localhost/"}),
+            )?;
+            let seq = b.seq;
+            b.expected = expected;
+            b.encoded(&STANDARD.encode([0, 1, 255]));
+            b.encoded(&STANDARD.encode([3, 4]));
+            b.finish(&c, reason)?;
+            let mut bytes = vec![];
+            let mut offset = 0;
+            loop {
+                let v = query(
+                    &c,
+                    root,
+                    123456,
+                    &json!({"action":"body","seq":seq,"offset":offset,"limit":2}),
+                )?;
+                assert_eq!(v["complete"], success);
+                assert_eq!(v["error"].is_null(), success);
                 bytes.extend(STANDARD.decode(v["base64"].as_str().unwrap())?);
-                let Some(next)=v["next"].as_u64() else{break};
-                offset=next;
+                let Some(next) = v["next"].as_u64() else {
+                    break;
+                };
+                offset = next;
             }
-            assert_eq!(bytes,[0,1,255,3,4]);
-            assert!(query(&c,root,654321,&json!({"action":"body","seq":seq})).is_err());
+            assert_eq!(bytes, [0, 1, 255, 3, 4]);
+            assert!(query(&c, root, 654321, &json!({"action":"body","seq":seq})).is_err());
         }
         Ok(())
     }

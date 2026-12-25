@@ -132,7 +132,12 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         }
         value
     };
-    if name != "browserlite" || !matches!(a["action"].as_str(), Some("log" | "list" | "body" | "bodies")) {
+    if name != "browserlite"
+        || !matches!(
+            a["action"].as_str(),
+            Some("log" | "list" | "body" | "bodies")
+        )
+    {
         c.execute(
             "INSERT INTO log(id,tool,args,result) VALUES(?1,?2,?3,?4)",
             params![id, name, a.to_string(), result.to_string()],

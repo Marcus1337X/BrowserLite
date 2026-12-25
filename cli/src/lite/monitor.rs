@@ -7,6 +7,8 @@ slint::include_modules!();
 fn field(v: &Value, k: &str, default: &str) -> String {
     match &v[k] {
         Value::Null => default.to_owned(),
+        Value::Bool(true) => "是".into(),
+        Value::Bool(false) => "否".into(),
         Value::String(s) if !s.trim().is_empty() => s.clone(),
         Value::String(_) => default.to_owned(),
         x => x.to_string(),
@@ -53,7 +55,7 @@ fn profile(e: &Value) -> Profile {
     );
     let viewport = match (c["width"].as_u64(), c["height"].as_u64()) {
         (Some(w), Some(h)) => format!("{w} × {h}"),
-        _ => field(observed, "viewport", "跟随内核"),
+        _ => field(observed, "window", "跟随内核"),
     };
     let viewport = match c["scale"].as_f64().or_else(|| observed["scale"].as_f64()) {
         Some(scale) => format!("{viewport}  /  {:.0}%", scale * 100.),
@@ -84,13 +86,44 @@ fn profile(e: &Value) -> Profile {
     };
     add("指纹概览", "");
     add("指纹模式", mode);
+    add("指纹种子", &field(c, "seed", "内核默认"));
+    add("内核版本", &kernel);
     add("系统平台", platform.trim());
     let brand = field(c, "brand", &field(observed, "brand", "Chromium"));
-    let version = field(c, "brandVersion", &kernel);
+    let version = field(c, "brandVersion", &field(observed, "brandVersion", &kernel));
+    let version = version.split('.').next().unwrap_or_default();
     add("浏览器", &format!("{brand} {version}"));
     add("逻辑处理器", &cores);
     add("窗口与缩放", &viewport);
     add("语言与时区", &language);
+    add("页面实测", "");
+    add("采集时间", &field(net, "observedAt", "打开页面后采集"));
+    let brief = |key| field(observed, key, if observed.is_null() { "待采集" } else { "未提供" });
+    for (label, first, second) in [
+        ("UA", "userAgent", ""),
+        ("平台 / 系统版本", "platform", "platformVersion"),
+        ("架构 / 位数", "architecture", "bits"),
+        ("设备 / 型号", "mobile", "model"),
+        ("内存 (GiB) / 触控点", "memory", "touch"),
+        ("WoW64", "wow64", ""),
+        ("显卡厂商", "vendor", ""),
+        ("渲染器", "renderer", ""),
+        ("WebGL", "webgl", ""),
+        ("屏幕 / 方向", "screen", "orientation"),
+        ("可用区域 / 视口", "available", "viewport"),
+        ("色深 / 像素深度", "color", "pixelDepth"),
+        ("配色偏好", "colorScheme", ""),
+        ("语言列表 / 时区", "languages", "timezone"),
+        ("WebRTC / Cookie", "rtc", "cookies"),
+        ("PDF / 禁止追踪", "pdf", "dnt"),
+    ] {
+        let mut value = brief(first);
+        if !second.is_empty() && !observed.is_null() {
+            value.push_str("  /  ");
+            value.push_str(&brief(second));
+        }
+        add(label, &value);
+    }
     add("网络与地区", "");
     add("代理", &proxy);
     add("出口 IP", &ip);

@@ -253,7 +253,7 @@ def memory(label, window=None):
 def browser():
     def provision():
         s=app("list")
-        assert len(s["environments"])==1 and s["kernels"]==["150.0.7871.186"],s
+        assert len(s["environments"])==1 and s["kernels"]==["159.0.8154.58"],s
         e=s["environments"][0]
         assert e["default"] and e["config"]["seed"]
         return e
@@ -282,7 +282,7 @@ def browser():
             app("default",id=original)
             app("delete",id=b)
         try:
-            app("kernel_remove",version="150.0.7871.186")
+            app("kernel_remove",version="159.0.8154.58")
         except RuntimeError as e:
             assert "内置内核不可移除" in str(e)
         else:
@@ -299,6 +299,10 @@ def browser():
         assert result["network"]["ip"]=="203.0.113.8",result
         facts=result["network"]["observed"]
         assert facts["system"] and facts["cores"] and facts["viewport"] and facts["scale"],facts
+        assert result["network"]["headless"] and result["network"]["startedAt"],result
+        assert facts["userAgent"]==js("navigator.userAgent")
+        assert facts["screen"] and facts["available"]
+        assert facts["sampleRate"]>0 and facts["channels"]>0
         assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"},result
         actual=js("fetch('/accepted-language').then(r=>r.text())")
         assert actual.split(",")[0]=="ja-JP",actual
@@ -788,13 +792,13 @@ def interoperability():
     app("list")
     # Reuse the verified archive under a test-only alias; no second download.
     archive=exe.parent/"copy.zip"
-    alias="150.0.7871.186.1"
+    alias="159.0.8154.58.1"
     with exe.open("rb") as source, archive.open("wb") as output:
-        source.seek(-193743241,2)
+        source.seek(-220992504,2)
         shutil.copyfileobj(source,output)
     try:
         with archive.open("rb") as source:
-            assert hashlib.file_digest(source,"sha256").hexdigest()=="4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03"
+            assert hashlib.file_digest(source,"sha256").hexdigest()=="448943ebdc6ab4bcfa8b4b44330a3de37ade285bd23427c70ac8f58884e7dc23"
         assert alias in app("kernel_import",path=str(archive),version=alias)["kernels"]
     finally:
         archive.unlink()

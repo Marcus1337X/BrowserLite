@@ -8,7 +8,7 @@ import sys
 import threading
 
 exe = Path(sys.argv[1])
-version = "150.0.7871.186"
+version = "159.0.8154.58"
 
 
 class Page(http.server.BaseHTTPRequestHandler):

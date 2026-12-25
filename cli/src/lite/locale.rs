@@ -134,7 +134,7 @@ async fn apply(client: &CdpClient, sid: &str, net: &Value) -> Outcome<()> {
     Ok(())
 }
 static EXIT: tokio::sync::OnceCell<Value> = tokio::sync::OnceCell::const_new();
-pub async fn configure(client: &CdpClient, sid: &str) {
+pub async fn configure(client: &CdpClient, sid: &str, headless: bool) {
     let Some(id) = env::var("BROWSERLITE_ENV")
         .ok()
         .and_then(|x| x.parse::<i64>().ok())
@@ -143,11 +143,14 @@ pub async fn configure(client: &CdpClient, sid: &str) {
     };
     let mut report = EXIT
         .get_or_init(|| async {
+            let started = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
             let mut report = match timeout(Duration::from_secs(5), detect(client, sid)).await {
                 Ok(Ok(v)) => v,
                 Ok(Err(e)) => json!({"status":format!("检测失败 · {e}，使用系统默认值")}),
                 Err(_) => json!({"status":"检测超时 · 使用系统默认值"}),
             };
+            report["startedAt"]=json!(started);
+            report["headless"]=json!(headless);
             report["checked"] = json!(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
             report["provider"] = json!(endpoint());
             report
@@ -163,7 +166,7 @@ pub async fn configure(client: &CdpClient, sid: &str) {
     if let Ok(c) = db(&root()) {
         let _ = c.execute(
             "INSERT INTO exit_info(env,report) VALUES(?,?) ON CONFLICT(env) DO UPDATE SET report=CASE
-             WHEN json_extract(exit_info.report,'$.checked')=json_extract(excluded.report,'$.checked')
+             WHEN json_extract(exit_info.report,'$.startedAt')=json_extract(excluded.report,'$.startedAt') AND json_extract(exit_info.report,'$.checked')=json_extract(excluded.report,'$.checked')
               AND json_extract(exit_info.report,'$.ip') IS json_extract(excluded.report,'$.ip')
              THEN json_set(exit_info.report,'$.status',json_extract(excluded.report,'$.status'))
              ELSE excluded.report END",

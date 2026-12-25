@@ -5,7 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = Monitor::new()?;
     ui.set_ready(true);
     ui.set_message("".into());
-    ui.set_kernel("150.0.7871.186".into());
+    ui.set_kernel("159.0.8154.58".into());
     ui.set_total(4);
     ui.set_running(1);
     ui.set_limit(1);
@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             proxy: if i == 1 { "127.0.0.1:8080" } else { "直连" }.into(),
             mode: ["随机指纹", "自定义", "默认", "随机指纹"][i].into(),
             cores: "8".into(),
-            kernel: "150.0.7871.186".into(),
+            kernel: "159.0.8154.58".into(),
             platform: "Windows 11".into(),
             viewport_label: "窗口与缩放".into(),
             language_label: "语言与时区".into(),
@@ -145,7 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ("指纹概览", ""),
                         ("指纹模式", "随机指纹"),
                         ("指纹种子", "1037915489"),
-                        ("内核版本", "150.0.7871.186"),
+                        ("内核版本", "159.0.8154.58"),
                         ("页面实测", ""),
                         ("采集时间", "12-25 16:28"),
                         ("系统平台", "Windows"),

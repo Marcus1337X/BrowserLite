@@ -2,9 +2,9 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Seek, SeekFrom};
 
-pub const VERSION: &str = "150.0.7871.186";
-const SIZE: u64 = 193743241;
-const HASH: &str = "4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03";
+pub const VERSION: &str = "159.0.8154.58";
+const SIZE: u64 = 220992504;
+const HASH: &str = "448943ebdc6ab4bcfa8b4b44330a3de37ade285bd23427c70ac8f58884e7dc23";
 
 // Present the appended ZIP as a seekable file without making a second copy.
 struct Payload {
@@ -91,6 +91,12 @@ pub fn prepare() -> Result<()> {
     }
     tx.execute("UPDATE env SET cfg=json_set(cfg,'$.kernel',?) WHERE cfg IS NOT NULL AND json_extract(cfg,'$.kernel') IS NULL",[VERSION])?;
     tx.execute("UPDATE env SET cfg=json_remove(cfg,'$.language','$.timezone','$.locale') WHERE cfg IS NOT NULL AND (json_type(cfg,'$.language') IS NOT NULL OR json_type(cfg,'$.timezone') IS NOT NULL OR json_type(cfg,'$.locale') IS NOT NULL)",[])?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")?;
+    if tx.execute("INSERT OR IGNORE INTO migrations VALUES('chromix-159')", [])? == 1 {
+        let previous="150.0.7871.186";
+        tx.execute("DELETE FROM exit_info WHERE env IN (SELECT id FROM env WHERE json_extract(cfg,'$.kernel')=?)",[previous])?;
+        tx.execute("UPDATE env SET cfg=json_set(cfg,'$.kernel',?1) WHERE json_extract(cfg,'$.kernel')=?2", [VERSION, previous])?;
+    }
     tx.commit()?;
     Ok(())
 }

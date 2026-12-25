@@ -32,8 +32,8 @@ jobs:
           python -m pip install psutil --disable-pip-version-check
           $exe=(Resolve-Path 'target/debug/BrowserLite.exe').Path
           $archive=Join-Path $env:RUNNER_TEMP 'engine.zip'
-          Invoke-WebRequest 'https://github.com/adryfish/fingerprint-chromium/releases/download/150.0.7871.186/ungoogled-chromium_150.0.7871.186-1.1_windows_x64.zip' -OutFile $archive
-          if ((Get-FileHash $archive).Hash -ne '4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03'){throw 'Chromium digest mismatch'}
+          Invoke-WebRequest 'https://github.com/xiaozhou26/Chromix/releases/download/v159.0.8154.58/chromix-win-x64.zip' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '448943ebdc6ab4bcfa8b4b44330a3de37ade285bd23427c70ac8f58884e7dc23'){throw 'Chromium digest mismatch'}
           $target=[IO.File]::Open($exe,'Append','Write','None')
           try {
             $source=[IO.File]::OpenRead($archive)

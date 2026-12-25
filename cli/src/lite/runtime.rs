@@ -24,6 +24,9 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         return Err("missing kernel".into());
     }
     let mut flags = vec![];
+    if v == bundle::VERSION && cfg["mode"] == "default" {
+        flags.push("--fingerprint=off".to_string());
+    }
     for (key, flag) in [
         ("seed", "fingerprint"),
         ("platform", "fingerprint-platform"),

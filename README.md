@@ -14,7 +14,7 @@ command = 'C:\工具\BrowserLite\BrowserLite.exe'
 args = ["--mcp"]
 ```
 
-发布版 EXE 内置 [Fingerprint Chromium 150.0.7871.186](https://github.com/adryfish/fingerprint-chromium/releases/tag/150.0.7871.186)。首次双击或首次调用 MCP 工具时，程序自动校验、解压到 data/kernels，并建立带独立指纹种子的默认环境。无需另外下载内核。后续启动复用原目录。请保留 data 目录以保留环境数据。
+发布版 EXE 内置 [Chromix 159.0.8154.58](https://github.com/xiaozhou26/Chromix/releases/tag/v159.0.8154.58)。首次双击或首次调用 MCP 工具时，程序自动校验、解压到 data/kernels，并建立带独立指纹种子的默认环境。无需另外下载内核。后续启动复用原目录。请保留 data 目录以保留环境数据。
 
 使用 agent_browser_open 导航，其他环境通过 session 传入六位编号字符串。使用 agent_browser_close 关闭。通过 list 查看配置，edit 修改配置，copy 复制配置到新编号，default 切换默认，log 获取操作序号，replay 的 steps 传入操作序号数组。回放会重复实际网页操作。export 与 import 仅传递配置，不包含浏览器数据。
 

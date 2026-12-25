@@ -73,6 +73,11 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 time.sleep(0.002)
             self.wfile.write(b"0\r\n\r\n")
             return
+        if self.path == "/error.js":
+            self.send_header("Content-Type","application/javascript")
+            self.end_headers()
+            self.wfile.write(b"function failFixture(){throw new Error('fixture exception')} failFixture();")
+            return
         if self.path == "/sse":
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -259,11 +264,15 @@ def browser():
         web("open",url=base+"/page")
 
     def streams():
+        debug("Runtime.enable")
+        debug("Debugger.enable")
+        debug("Log.enable")
         js("""let w=new WebSocket('ws://'+location.host+'/ws');
         w.onopen=()=>w.send('client');
         let es=new EventSource('/sse');es.onmessage=()=>es.close();
         let xhr=new XMLHttpRequest();xhr.open('GET','/xhr');xhr.send();
-        setTimeout(()=>{throw Error('fixture exception')},50);true""")
+        let external=document.createElement('script');external.src='/error.js';
+        document.body.appendChild(external);true""")
         time.sleep(1)
         snapshot=app("events_export",config={"task":"browser"})
         observed=json.loads(Path(snapshot["file"]).read_text(encoding="utf8"))
@@ -274,7 +283,9 @@ def browser():
         for method,content in [("Network.webSocketFrameSent","client"),("Network.webSocketFrameReceived","hello"),("Network.eventSourceMessageReceived","green"),("Runtime.exceptionThrown","fixture exception")]:
             print("Checking",method)
             assert content in str(event(method)),method
+        assert "failFixture" in str(event("Runtime.exceptionThrown"))
         assert app("timeline",config={"regex":"/xhr$","method":"GET","status":200})["entries"]
+        debug("Debugger.disable")
         out=app("events_export",config={"task":"browser"})
         assert json.loads(Path(out["file"]).read_text(encoding="utf8"))
         return out

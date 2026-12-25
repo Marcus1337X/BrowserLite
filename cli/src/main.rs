@@ -8,8 +8,8 @@ mod connection;
 mod doctor;
 mod flags;
 mod install;
-mod mcp;
 mod lite;
+mod mcp;
 mod native;
 mod output;
 mod pip;
@@ -1966,16 +1966,24 @@ fn shutdown_daemon_runtime(rt: tokio::runtime::Runtime) {
 }
 
 fn main() {
-    if env::args_os().nth(1).is_some_and(|x|x=="--status"){
-        match lite::status(){Ok(v)=>println!("{v}"),Err(e)=>eprintln!("{e}")}
+    if env::args_os().nth(1).is_some_and(|x| x == "--status") {
+        match lite::status() {
+            Ok(v) => println!("{v}"),
+            Err(e) => eprintln!("{e}"),
+        }
         return;
     }
-    if std::env::args_os().len()==1 && std::env::var_os("AGENT_BROWSER_DAEMON").is_none() && std::env::var_os("AGENT_BROWSER_DASHBOARD").is_none(){
-        if let Err(e)=lite::gui(){eprintln!("{e}");}
+    if std::env::args_os().len() == 1
+        && std::env::var_os("AGENT_BROWSER_DAEMON").is_none()
+        && std::env::var_os("AGENT_BROWSER_DASHBOARD").is_none()
+    {
+        if let Err(e) = lite::gui() {
+            eprintln!("{e}");
+        }
         return;
     }
-    if lite::enabled(){
-        std::env::set_var("AGENT_BROWSER_SOCKET_DIR",lite::root().join("sessions"));
+    if lite::enabled() {
+        std::env::set_var("AGENT_BROWSER_SOCKET_DIR", lite::root().join("sessions"));
     }
     // Rust ignores SIGPIPE by default, causing println! to panic on broken pipes.
     // Reset to SIG_DFL so the OS terminates the process cleanly instead.
@@ -2026,7 +2034,11 @@ fn main() {
         return;
     }
 
-    let args: Vec<String> = if lite::enabled(){vec!["mcp".into(),"--tools".into(),"all".into()]}else{env::args().skip(1).collect()};
+    let args: Vec<String> = if lite::enabled() {
+        vec!["mcp".into(), "--tools".into(), "all".into()]
+    } else {
+        env::args().skip(1).collect()
+    };
     let runs_browser = flags::command_runs_browser(&args);
     if !runs_browser {
         flags::allow_unusable_security_config();

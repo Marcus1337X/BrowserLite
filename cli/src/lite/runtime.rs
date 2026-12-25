@@ -1,114 +1,212 @@
 use super::*;
-use base64::{Engine,engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use std::cell::RefCell;
 
-thread_local!{static OPTIONS:RefCell<Vec<(String,String)>>=const{RefCell::new(Vec::new())};}
-pub fn configure(cmd:&mut Command){OPTIONS.with(|v|{cmd.envs(v.borrow().iter().cloned());});}
-fn release(c:&Connection,id:i64)->Result<()>{
- c.execute("UPDATE env SET owner=NULL,active=NULL WHERE id=?1 AND owner=?2",params![id,std::process::id()])?;
- Ok(())
+thread_local! {static OPTIONS:RefCell<Vec<(String,String)>>=const{RefCell::new(Vec::new())};}
+pub fn configure(cmd: &mut Command) {
+    OPTIONS.with(|v| {
+        cmd.envs(v.borrow().iter().cloned());
+    });
 }
-fn launch(c:&Connection,id:i64,cfg:&Value)->Result<()>{
- let dir=root();
- let v=cfg["kernel"].as_str().ok_or("import and assign a kernel first")?;
- let exe=dir.join(kernel_path(c,v)?);
- if !exe.exists(){return Err("missing kernel".into())}
- let mut flags=vec![];
- for(key,flag)in [("seed","fingerprint"),("platform","fingerprint-platform"),("platformVersion","fingerprint-platform-version"),("brand","fingerprint-brand"),("brandVersion","fingerprint-brand-version"),("cores","fingerprint-hardware-concurrency"),("language","lang"),("timezone","timezone"),("scale","force-device-scale-factor")]{
- if !cfg[key].is_null(){
- let value=cfg[key].as_str().map_or_else(||cfg[key].to_string(),String::from);
- if value.contains([',','\n','\r']){return Err("invalid launch option".into())}
- flags.push(format!("--{flag}={value}"))
- }
- }
- if let (Some(w),Some(h))=(cfg["width"].as_u64(),cfg["height"].as_u64()){flags.push(format!("--window-size={w},{h}"));}
- let mut opts=vec![("AGENT_BROWSER_SESSION".into(),id.to_string()),("AGENT_BROWSER_EXECUTABLE_PATH".into(),exe.display().to_string()),("AGENT_BROWSER_PROFILE".into(),dir.join("profiles").join(id.to_string()).display().to_string()),("AGENT_BROWSER_ARGS".into(),flags.join(","))];
- if let Some(p)=cfg["proxy"].as_str(){opts.push(("AGENT_BROWSER_PROXY".into(),p.into()));}
+fn release(c: &Connection, id: i64) -> Result<()> {
+    c.execute(
+        "UPDATE env SET owner=NULL,active=NULL WHERE id=?1 AND owner=?2",
+        params![id, std::process::id()],
+    )?;
+    Ok(())
+}
+fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
+    let dir = root();
+    let v = cfg["kernel"]
+        .as_str()
+        .ok_or("import and assign a kernel first")?;
+    let exe = dir.join(kernel_path(c, v)?);
+    if !exe.exists() {
+        return Err("missing kernel".into());
+    }
+    let mut flags = vec![];
+    for (key, flag) in [
+        ("seed", "fingerprint"),
+        ("platform", "fingerprint-platform"),
+        ("platformVersion", "fingerprint-platform-version"),
+        ("brand", "fingerprint-brand"),
+        ("brandVersion", "fingerprint-brand-version"),
+        ("cores", "fingerprint-hardware-concurrency"),
+        ("language", "lang"),
+        ("timezone", "timezone"),
+        ("scale", "force-device-scale-factor"),
+    ] {
+        if !cfg[key].is_null() {
+            let value = cfg[key]
+                .as_str()
+                .map_or_else(|| cfg[key].to_string(), String::from);
+            if value.contains([',', '\n', '\r']) {
+                return Err("invalid launch option".into());
+            }
+            flags.push(format!("--{flag}={value}"))
+        }
+    }
+    if let (Some(w), Some(h)) = (cfg["width"].as_u64(), cfg["height"].as_u64()) {
+        flags.push(format!("--window-size={w},{h}"));
+    }
+    let mut opts = vec![
+        ("AGENT_BROWSER_SESSION".into(), id.to_string()),
+        (
+            "AGENT_BROWSER_EXECUTABLE_PATH".into(),
+            exe.display().to_string(),
+        ),
+        (
+            "AGENT_BROWSER_PROFILE".into(),
+            dir.join("profiles")
+                .join(id.to_string())
+                .display()
+                .to_string(),
+        ),
+        ("AGENT_BROWSER_ARGS".into(), flags.join(",")),
+    ];
+    if let Some(p) = cfg["proxy"].as_str() {
+        opts.push(("AGENT_BROWSER_PROXY".into(), p.into()));
+    }
 
- for (key,var) in [("idleMs","AGENT_BROWSER_IDLE_TIMEOUT_MS"),("maxSessions",crate::admission::MAX_SESSIONS_ENV)]{
- let n:i64=c.query_row("SELECT value FROM settings WHERE key=?1",[key],|r|r.get(0))?;
- opts.push((var.into(),n.to_string()));
- }
- OPTIONS.with(|v|v.replace(opts));
- Ok(())
+    for (key, var) in [
+        ("idleMs", "AGENT_BROWSER_IDLE_TIMEOUT_MS"),
+        ("maxSessions", crate::admission::MAX_SESSIONS_ENV),
+    ] {
+        let n: i64 = c.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
+            r.get(0)
+        })?;
+        opts.push((var.into(), n.to_string()));
+    }
+    OPTIONS.with(|v| v.replace(opts));
+    Ok(())
 }
-fn response(value:Value,error:bool)->Value{json!({"content":[{"type":"text","text":value.to_string()}],"isError":error})}
-type Call<'a>=dyn Fn(&Value)->std::result::Result<Value,String>+'a;
-fn invoke(c:&mut Connection,params:&Value,call:&Call<'_>)->Result<Value>{
- let name=params["name"].as_str().ok_or("missing tool")?;
- let a=&params["arguments"];
- let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
- let owners=rows(&tx,"SELECT DISTINCT json(owner) FROM env WHERE owner IS NOT NULL")?;
- for owner in owners{
- if !crate::connection::is_pid_alive(owner.as_u64().unwrap() as u32){
- tx.execute("UPDATE env SET owner=NULL,active=NULL WHERE owner=?1",[owner.as_i64()])?;
- }
- }
- let id;
- let result=if name=="browserlite"{
- let data=manage(&tx,&root(),a)?;
- id=data["id"].as_i64();
- tx.commit()?;
- response(data,false)
- }else{
- let Some((n,cfg))=select(&tx,a)? else{return Ok(response(list(&tx)?,true))};
- id=Some(n);
- if a.get("extraArgs").is_some(){return Err("configure launch options in the environment".into())}
- launch(&tx,n,&cfg)?;
- if tx.execute("UPDATE env SET owner=?1,active=coalesce(active,cfg) WHERE id=?2 AND (owner IS NULL OR owner=?1)",params![std::process::id(),n])?==0{return Err("busy: owned by another client".into())}
- tx.commit()?;
- let mut p=params.clone();
- if let Some(obj)=p["arguments"].as_object_mut(){obj.remove("session");}
- let value=call(&p).unwrap_or_else(|e|response(json!(e),true));
- OPTIONS.with(|v|v.borrow_mut().clear());
- if name=="agent_browser_close" && value["isError"]!=true{release(c,n)?;}
- value
- };
- if name!="browserlite"||!matches!(a["action"].as_str(),Some("log"|"list")){
- c.execute("INSERT INTO log(id,tool,args,result) VALUES(?1,?2,?3,?4)",params![id,name,a.to_string(),result.to_string()])?;
- }
- Ok(result)
+fn response(value: Value, error: bool) -> Value {
+    json!({"content":[{"type":"text","text":value.to_string()}],"isError":error})
 }
-fn execute(p:&Value,call:&Call<'_>)->Result<Value>{
- let mut c=db(&root())?;
- if p["name"]=="browserlite"&&p["arguments"]["action"]=="replay"{
- let mut out=vec![];
- for seq in p["arguments"]["steps"].as_array().ok_or("steps required")?{
- let (name,s,id):(String,String,i64)=c.query_row("SELECT tool,args,id FROM log WHERE seq=?1 AND tool!='browserlite'",[seq.as_i64().ok_or("invalid step")?],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
- let mut a:Value=serde_json::from_str(&s)?;
- a["session"]=json!(p["arguments"]["id"].as_i64().unwrap_or(id).to_string());
- let r=invoke(&mut c,&json!({"name":name,"arguments":a}),call)?;
- let failed=r["isError"]==true;
- out.push(json!({"step":seq,"result":r}));
- if failed{return Ok(response(json!(out),true))}
- }
- return Ok(response(json!(out),false))
- }
- invoke(&mut c,p,call)
+type Call<'a> = dyn Fn(&Value) -> std::result::Result<Value, String> + 'a;
+fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> {
+    let name = params["name"].as_str().ok_or("missing tool")?;
+    let a = &params["arguments"];
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let owners = rows(
+        &tx,
+        "SELECT DISTINCT json(owner) FROM env WHERE owner IS NOT NULL",
+    )?;
+    for owner in owners {
+        if !crate::connection::is_pid_alive(owner.as_u64().unwrap() as u32) {
+            tx.execute(
+                "UPDATE env SET owner=NULL,active=NULL WHERE owner=?1",
+                [owner.as_i64()],
+            )?;
+        }
+    }
+    let id;
+    let result = if name == "browserlite" {
+        let data = manage(&tx, &root(), a)?;
+        id = data["id"].as_i64();
+        tx.commit()?;
+        response(data, false)
+    } else {
+        let Some((n, cfg)) = select(&tx, a)? else {
+            return Ok(response(list(&tx)?, true));
+        };
+        id = Some(n);
+        if a.get("extraArgs").is_some() {
+            return Err("configure launch options in the environment".into());
+        }
+        launch(&tx, n, &cfg)?;
+        if tx.execute("UPDATE env SET owner=?1,active=coalesce(active,cfg) WHERE id=?2 AND (owner IS NULL OR owner=?1)",params![std::process::id(),n])?==0{return Err("busy: owned by another client".into())}
+        tx.commit()?;
+        let mut p = params.clone();
+        if let Some(obj) = p["arguments"].as_object_mut() {
+            obj.remove("session");
+        }
+        let value = call(&p).unwrap_or_else(|e| response(json!(e), true));
+        OPTIONS.with(|v| v.borrow_mut().clear());
+        if name == "agent_browser_close" && value["isError"] != true {
+            release(c, n)?;
+        }
+        value
+    };
+    if name != "browserlite" || !matches!(a["action"].as_str(), Some("log" | "list")) {
+        c.execute(
+            "INSERT INTO log(id,tool,args,result) VALUES(?1,?2,?3,?4)",
+            params![id, name, a.to_string(), result.to_string()],
+        )?;
+    }
+    Ok(result)
 }
-pub fn dispatch(p:&Value,call:impl Fn(&Value)->std::result::Result<Value,String>)->Value{
- execute(p,&call).unwrap_or_else(|e|response(json!({"error":e.to_string()}),true))
+fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
+    let mut c = db(&root())?;
+    if p["name"] == "browserlite" && p["arguments"]["action"] == "replay" {
+        let mut out = vec![];
+        for seq in p["arguments"]["steps"].as_array().ok_or("steps required")? {
+            let (name, s, id): (String, String, i64) = c.query_row(
+                "SELECT tool,args,id FROM log WHERE seq=?1 AND tool!='browserlite'",
+                [seq.as_i64().ok_or("invalid step")?],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            let mut a: Value = serde_json::from_str(&s)?;
+            a["session"] = json!(p["arguments"]["id"].as_i64().unwrap_or(id).to_string());
+            let r = invoke(&mut c, &json!({"name":name,"arguments":a}), call)?;
+            let failed = r["isError"] == true;
+            out.push(json!({"step":seq,"result":r}));
+            if failed {
+                return Ok(response(json!(out), true));
+            }
+        }
+        return Ok(response(json!(out), false));
+    }
+    invoke(&mut c, p, call)
 }
-pub fn shutdown(){
- if let Ok(c)=db(&root()){
- let sql=format!("SELECT json(id) FROM env WHERE owner={}",std::process::id());
- for id in rows(&c,&sql).unwrap_or_default(){
- let status=Command::new(env::current_exe().unwrap()).args(["--session",&id.to_string(),"close"]).output();
- if status.is_ok_and(|s|s.status.success()){let _=release(&c,id.as_i64().unwrap());}
- }
- }
+pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, String>) -> Value {
+    execute(p, &call).unwrap_or_else(|e| response(json!({"error":e.to_string()}), true))
 }
-pub fn status()->Result<Value>{
- let c=db(&root())?;
- let mut v=list(&c)?;
- v["log"]=json!(rows(&c,"SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'result',json(result)) FROM log ORDER BY seq DESC LIMIT 50")?);
- v["stats"]=json!(rows(&c,"SELECT json_object('tool',tool,'count',count(*),'last',max(at)) FROM log GROUP BY tool")?);
- Ok(v)
+pub fn shutdown() {
+    if let Ok(c) = db(&root()) {
+        let sql = format!(
+            "SELECT json(id) FROM env WHERE owner={}",
+            std::process::id()
+        );
+        for id in rows(&c, &sql).unwrap_or_default() {
+            let status = Command::new(env::current_exe().unwrap())
+                .args(["--session", &id.to_string(), "close"])
+                .output();
+            if status.is_ok_and(|s| s.status.success()) {
+                let _ = release(&c, id.as_i64().unwrap());
+            }
+        }
+    }
 }
-pub fn gui()->Result<()>{
- let bytes:Vec<_>=include_str!("gui.ps1").encode_utf16().flat_map(u16::to_le_bytes).collect();
- let status=Command::new(PathBuf::from(env::var_os("SystemRoot").ok_or("Windows required")?).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
- .env("BROWSERLITE_EXE",env::current_exe()?).args(["-NoProfile","-STA","-EncodedCommand",&STANDARD.encode(bytes)]).status()?;
- if !status.success(){return Err("GUI failed".into())} Ok(())
+pub fn status() -> Result<Value> {
+    let c = db(&root())?;
+    let mut v = list(&c)?;
+    v["log"]=json!(rows(&c,"SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'result',json(result)) FROM log ORDER BY seq DESC LIMIT 50")?);
+    v["stats"] = json!(rows(
+        &c,
+        "SELECT json_object('tool',tool,'count',count(*),'last',max(at)) FROM log GROUP BY tool"
+    )?);
+    Ok(v)
 }
-
+pub fn gui() -> Result<()> {
+    let bytes: Vec<_> = include_str!("gui.ps1")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let status = Command::new(
+        PathBuf::from(env::var_os("SystemRoot").ok_or("Windows required")?)
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe"),
+    )
+    .env("BROWSERLITE_EXE", env::current_exe()?)
+    .args([
+        "-NoProfile",
+        "-STA",
+        "-EncodedCommand",
+        &STANDARD.encode(bytes),
+    ])
+    .status()?;
+    if !status.success() {
+        return Err("GUI failed".into());
+    }
+    Ok(())
+}

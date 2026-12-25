@@ -626,7 +626,9 @@ pub fn run_mcp(args: &[String], flags: &crate::flags::Flags) -> Result<(), Strin
         }
     }
 
-    if crate::lite::enabled(){crate::lite::shutdown();}
+    if crate::lite::enabled() {
+        crate::lite::shutdown();
+    }
     Ok(())
 }
 
@@ -724,8 +726,10 @@ fn handle_request(
         "ping" => Ok(json!({})),
         "tools/list" => list_tools(params, config),
         "tools/call" if crate::lite::enabled() => {
-            Ok(crate::lite::dispatch(params.unwrap_or(&Value::Null), |p|call_tool(Some(p),config).map_err(|e|e.message)))
-        },
+            Ok(crate::lite::dispatch(params.unwrap_or(&Value::Null), |p| {
+                call_tool(Some(p), config).map_err(|e| e.message)
+            }))
+        }
         "tools/call" => call_tool(params, config),
         "shutdown" => {
             *exit_after_response = true;
@@ -737,7 +741,9 @@ fn handle_request(
 
 fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, ProtocolError> {
     let mut tools = tools_for_config(config);
-    if crate::lite::enabled(){tools.insert(0,crate::lite::schema());}
+    if crate::lite::enabled() {
+        tools.insert(0, crate::lite::schema());
+    }
     let start = tool_list_cursor(params, tools.len())?;
     let end = (start + TOOL_LIST_PAGE_SIZE).min(tools.len());
     let mut result = json!({
@@ -5347,7 +5353,9 @@ fn run_cli(args: &[String], stdin_body: Option<String>, timeout_ms: u64) -> Resu
     }
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new(exe);
-    if crate::lite::enabled(){crate::lite::configure(&mut command);}
+    if crate::lite::enabled() {
+        crate::lite::configure(&mut command);
+    }
     command.args(args);
     // The server's ceiling is resolved once from its own flags, environment, or
     // config, so every tool call it starts carries the same one. Without this,

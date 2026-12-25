@@ -339,11 +339,14 @@ pub fn gui() -> Result<()> {
         }
     });
     let weak = ui.as_weak();
-    ui.on_resize_by(move |x,y| {
-        if let Some(w)=weak.upgrade() {
-            let window=w.window();
-            let size=window.size().to_logical(window.scale_factor());
-            window.set_size(slint::LogicalSize::new((size.width+x).max(760.),(size.height+y).max(462.)));
+    ui.on_resize_by(move |x, y| {
+        if let Some(w) = weak.upgrade() {
+            let window = w.window();
+            let size = window.size().to_logical(window.scale_factor());
+            window.set_size(slint::LogicalSize::new(
+                (size.width + x).max(760.),
+                (size.height + y).max(462.),
+            ));
         }
     });
     ui.on_close_window(|| {

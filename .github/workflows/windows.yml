@@ -38,9 +38,21 @@ jobs:
           rustup show active-toolchain
           rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
+      - uses: actions/cache/restore@v4
+        with:
+          path: target
+          key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - shell: pwsh
+        timeout-minutes: 15
         run: cargo test --locked --workspace 2>&1 | Tee-Object -FilePath tests.log
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        continue-on-error: true
+        with:
+          path: target
+          key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
       - run: cargo build --locked --release --bin BrowserLite --target x86_64-pc-windows-msvc
       - shell: pwsh
         run: ./scripts/package.ps1

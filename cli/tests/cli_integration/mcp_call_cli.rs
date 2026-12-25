@@ -688,8 +688,9 @@ fn session_cap_is_shared_by_cli_and_mcp() {
 #[test]
 fn explicit_unlimited_max_sessions_reaches_tool_subprocesses() {
     let home = tempfile::tempdir().unwrap();
+    let sessions = ["unlimited-first", "unlimited-second"];
 
-    for session in ["one", "two"] {
+    for session in sessions {
         let out = run(
             command(&home).env("AGENT_BROWSER_MAX_SESSIONS", "1").args([
                 "--max-sessions",
@@ -706,7 +707,7 @@ fn explicit_unlimited_max_sessions_reaches_tool_subprocesses() {
         assert_eq!(result["isError"], false, "{result}");
     }
 
-    for session in ["one", "two"] {
+    for session in sessions {
         let _ = run(command(&home).args(["--session", session, "close"]), "");
     }
 }

@@ -1974,6 +1974,7 @@ fn main() {
         return;
     }
     if std::env::args_os().len() == 1
+        && std::io::IsTerminal::is_terminal(&std::io::stdout())
         && std::env::var_os("AGENT_BROWSER_DAEMON").is_none()
         && std::env::var_os("AGENT_BROWSER_DASHBOARD").is_none()
     {

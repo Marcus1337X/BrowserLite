@@ -198,7 +198,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             {
                 return Err("close environment first".into());
             }
-            c.execute("DELETE FROM exit_info WHERE env=?",[id])?;
+            c.execute("DELETE FROM exit_info WHERE env=?", [id])?;
             let path = dir.join("profiles").join(id.to_string());
             if path.exists() {
                 fs::remove_dir_all(path)?
@@ -206,11 +206,14 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
         }
         "create" | "import" | "copy" | "edit" | "regenerate" => {
             if let Some(patch) = a["config"].as_object() {
-                if ["language","timezone","locale"].iter().any(|k|patch.contains_key(*k)) {
+                if ["language", "timezone", "locale"]
+                    .iter()
+                    .any(|k| patch.contains_key(*k))
+                {
                     return Err("语言和时区由出口 IP 自动确定，不支持手动指定".into());
                 }
-                if patch.contains_key("proxy") && op=="edit"{
-                    c.execute("DELETE FROM exit_info WHERE env=?",[id])?;
+                if patch.contains_key("proxy") && op == "edit" {
+                    c.execute("DELETE FROM exit_info WHERE env=?", [id])?;
                 }
                 cfg.as_object_mut().unwrap().extend(patch.clone())
             }
@@ -253,8 +256,8 @@ fn kernel_path(c: &Connection, v: &str) -> Result<String> {
 pub mod bundle;
 pub mod capture;
 pub mod debug;
-pub mod locale;
 mod events;
+pub mod locale;
 mod monitor;
 mod runtime;
 pub use monitor::gui;

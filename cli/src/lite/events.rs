@@ -141,7 +141,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
                 c,
                 &format!("SELECT json_quote(file) FROM bodies WHERE env={id}"),
             )?;
-            for f in files {
+            for f in &files {
                 let name = uuid::Uuid::parse_str(f.as_str().ok_or("invalid body")?)?;
                 let path = dir.join("bodies").join(name.to_string());
                 if path.exists() {

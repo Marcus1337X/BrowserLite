@@ -65,7 +65,7 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         ("AGENT_BROWSER_ARGS".into(), flags.join(",")),
     ];
     opts.push(("BROWSERLITE_ENV".into(), id.to_string()));
-    if cfg["capture"] == true {
+    if c.query_row("SELECT enabled FROM recording WHERE env=?",[id],|r|r.get::<_,bool>(0)).optional()?.unwrap_or(cfg["capture"]==true){
         fs::create_dir_all(dir.join("bodies"))?;
         opts.push(("BROWSERLITE_CAPTURE".into(), id.to_string()));
     }

@@ -942,7 +942,7 @@ impl CdpClient {
                     }
                 } else if let Some(ref method) = parsed.method {
                     // Event
-                    let event = CdpEvent {
+                    let mut event = CdpEvent {
                         method: method.clone(),
                         params: parsed.params.clone().unwrap_or(Value::Null),
                         session_id: parsed.session_id.clone(),
@@ -1053,6 +1053,14 @@ impl CdpClient {
                                     || tx.deliver(event.clone()))
                         });
                         drop(taps);
+                        // High-volume chunks go to the bounded recorder above. Keeping
+                        // base64 data in the general event backlog duplicates whole bodies.
+                        if matches!(event.method.as_str(),"Network.dataReceived"|"HeapProfiler.addHeapSnapshotChunk"){
+                            if let Some(fields)=event.params.as_object_mut(){
+                                fields.remove("data");
+                                fields.remove("chunk");
+                            }
+                        }
                         let _ = event_tx_clone.send(event);
                     }
                 }

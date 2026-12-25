@@ -208,6 +208,24 @@ fn upload(body: &mut Body, req: &Value) {
             .get_or_insert_with(|| "upload length not verified".into());
     }
 }
+async fn read_blob(client:&CdpClient,event:&CdpEvent,body:&mut Body)->std::result::Result<(),String>{
+    let req=&event.params["request"];
+    let key=json!(format!("{} {}",req["method"].as_str().unwrap_or(""),req["url"].as_str().unwrap_or("")));
+    let id=&event.params["requestId"];
+    loop{
+        let pos=body.progress.bytes;
+        let js=format!("window.__browserLiteUploads?.({key},{id},{pos})");
+        let reply=client.send_command("Runtime.evaluate",Some(json!({"expression":js,"returnByValue":true,"awaitPromise":true})),event.session_id.as_deref()).await?;
+        let part=&reply["result"]["value"];
+        let size=part["size"].as_u64().ok_or("CDP omitted upload bytes and no matching immutable Blob was found")?;
+        if body.expected!=0 && size!=body.expected{return Err("upload length mismatch".into())}
+        body.expected=size;
+        body.failure=None;
+        body.encoded(part["data"].as_str().ok_or("missing Blob data")?);
+        if body.failure.is_some()||body.progress.bytes==size{return Ok(())}
+        if body.progress.bytes<=pos || body.progress.bytes>size{return Err("invalid Blob offset".into())}
+    }
+}
 pub fn attach(client: &Arc<CdpClient>) {
     let Some(id) = env::var("BROWSERLITE_ENV")
         .ok()
@@ -253,11 +271,12 @@ pub fn attach(client: &Arc<CdpClient>) {
             eprintln!("{e}");
             return;
         }
+        let mut uploads=HashMap::<(Option<String>,String),Body>::new();
         let mut recording = default;
         let mut open = HashMap::<(Option<String>, String), Body>::new();
         while let Some(event) = events.recv().await {
             if lost.swap(false, Ordering::SeqCst) {
-                for (_, b) in open.drain() {
+                for (_, b) in open.drain().chain(uploads.drain()) {
                     let _ = b.finish(&c, Some("CDP queue overflow"));
                 }
                 let _=c.execute("INSERT INTO log(id,tool,args,result) VALUES(?,'capture','{}','{\"error\":\"CDP queue overflow\"}')",[id]);
@@ -279,7 +298,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                 continue;
             };
             let key = (event.session_id.clone(), request.to_owned());
-            if !recording && !open.contains_key(&key) {
+            if !recording && !open.contains_key(&key) && !uploads.contains_key(&key) {
                 continue;
             }
             match event.method.as_str() {
@@ -293,7 +312,12 @@ pub fn attach(client: &Arc<CdpClient>) {
                             continue;
                         };
                         upload(&mut b, &p["request"]);
-                        let _ = b.finish(&c, None);
+                        if b.progress.bytes==0 && b.failure.is_some(){
+                            if let Some(client)=weak.upgrade(){
+                                if let Err(e)=read_blob(&client,&event,&mut b).await{b.failure=Some(e);}
+                            }
+                        }
+                        if let Some(previous)=uploads.insert(key,b){let _=previous.finish(&c,Some("upload redirected before completion"));}
                     }
                 }
                 "Network.responseReceived" => {
@@ -327,7 +351,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                     }
                 }
                 "Network.loadingFinished" | "Network.loadingFailed" => {
-                    if let Some(b) = open.remove(&key) {
+                    for b in [open.remove(&key),uploads.remove(&key)].into_iter().flatten() {
                         let issue = if event.method == "Network.loadingFailed" {
                             Some(p["errorText"].as_str().unwrap_or("transfer interrupted"))
                         } else {
@@ -339,7 +363,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                 _ => {}
             }
         }
-        for (_, b) in open {
+        for (_, b) in open.into_iter().chain(uploads) {
             let _ = b.finish(&c, Some("CDP disconnected"));
         }
     });

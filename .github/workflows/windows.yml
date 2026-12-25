@@ -13,6 +13,25 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: vercel-labs/agent-browser
+          ref: 335ab46ba904ae5f899f7024edbcd93d2464e705
+          path: upstream
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /agent-browser.schema.json
+            /docs/public/schema.json
+            /skill-data/
+            /packages/@agent-browser/sandbox/mcp-tools.json
+      - name: Restore fixtures used by upstream regression tests
+        shell: pwsh
+        run: |
+          Copy-Item upstream/agent-browser.schema.json .
+          Copy-Item upstream/skill-data . -Recurse
+          Copy-Item upstream/docs/public docs -Recurse
+          Copy-Item upstream/packages . -Recurse
       - name: Install pinned Rust
         shell: pwsh
         run: |

@@ -14,7 +14,13 @@ categories = ["command-line-utilities", "web-programming"]
 name="BrowserLite"
 path="src/main.rs"
 
+[build-dependencies]
+slint-build = "=1.14.1"
+
 [dependencies]
+slint = { version = "=1.14.1", default-features = false, features = ["std", "backend-winit", "software-renderer-systemfonts", "compat-1-2"] }
+arboard = { version = "3.6", default-features = false }
+sysinfo = { version = "=0.33.1", default-features = false, features = ["system"] }
 regex-lite = "=0.1.8"
 rusqlite={version="0.37",features=["bundled"]}
 serde = { version = "1.0", features = ["derive"] }

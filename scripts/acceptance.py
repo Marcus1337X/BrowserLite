@@ -264,7 +264,15 @@ def browser():
         let es=new EventSource('/sse');es.onmessage=()=>es.close();
         let xhr=new XMLHttpRequest();xhr.open('GET','/xhr');xhr.send();
         setTimeout(()=>{throw Error('fixture exception')},50);true""")
+        time.sleep(1)
+        snapshot=app("events_export",config={"task":"browser"})
+        observed=json.loads(Path(snapshot["file"]).read_text(encoding="utf8"))
+        print("Observed events",sorted(set(x["event"] for x in observed)))
+        for x in observed:
+            if x["event"] in ("Network.webSocketFrameError","Network.loadingFailed","Runtime.exceptionThrown","Network.webSocketHandshakeResponseReceived"):
+                print(x["event"],str(x["details"])[:480])
         for method,content in [("Network.webSocketFrameSent","client"),("Network.webSocketFrameReceived","hello"),("Network.eventSourceMessageReceived","green"),("Runtime.exceptionThrown","fixture exception")]:
+            print("Checking",method)
             assert content in str(event(method)),method
         assert app("timeline",config={"regex":"/xhr$","method":"GET","status":200})["entries"]
         out=app("events_export",config={"task":"browser"})

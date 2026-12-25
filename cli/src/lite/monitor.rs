@@ -98,7 +98,17 @@ fn profile(e: &Value) -> Profile {
     add("语言与时区", &language);
     add("页面实测", "");
     add("采集时间", &field(net, "observedAt", "打开页面后采集"));
-    let brief = |key| field(observed, key, if observed.is_null() { "待采集" } else { "未提供" });
+    let brief = |key| {
+        field(
+            observed,
+            key,
+            if observed.is_null() {
+                "待采集"
+            } else {
+                "未提供"
+            },
+        )
+    };
     for (label, first, second) in [
         ("UA", "userAgent", ""),
         ("平台 / 系统版本", "platform", "platformVersion"),

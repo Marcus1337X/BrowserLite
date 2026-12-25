@@ -131,6 +131,19 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
             r.get::<_, i64>(0)
         })
     };
+    // A killed writer never gets to finalize the index. Only reconcile when
+    // no live client owns the environment. Never infer success from file size.
+    if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=? AND owner IS NOT NULL)", [id], |r| r.get::<_,bool>(0))? {
+        let mut pending = c.prepare("SELECT seq,file FROM bodies WHERE env=? AND complete=0 AND error='capture pending or interrupted'")?;
+        let files = pending.query_map([id], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        for (seq,file) in files {
+            let (bytes, error) = match fs::metadata(dir.join("bodies").join(file)) {
+                Ok(meta) => (meta.len(), "capture interrupted before finalization".to_owned()),
+                Err(e) => (0,e.to_string()),
+            };
+            c.execute("UPDATE bodies SET bytes=?,error=? WHERE seq=? AND complete=0", params![bytes,error,seq])?;
+        }
+    }
     let used = c.query_row("SELECT coalesce(sum(bytes),0) FROM bodies", [], |r| {
         r.get::<_, i64>(0)
     })?;
@@ -269,6 +282,7 @@ pub fn attach(client: &Arc<CdpClient>) {
             "Network.responseReceivedExtraInfo",
             "Runtime.consoleAPICalled",
             "Runtime.exceptionThrown",
+            "Runtime.bindingCalled",
             "Log.entryAdded",
             "Debugger.scriptParsed",
             "Debugger.paused",
@@ -296,12 +310,26 @@ pub fn attach(client: &Arc<CdpClient>) {
         let mut uploads = HashMap::<(Option<String>, String), Body>::new();
         let mut recording = default;
         let mut open = HashMap::<(Option<String>, String), Body>::new();
-        while let Some(event) = events.recv().await {
+        while let Some(mut event) = events.recv().await {
             if lost.swap(false, Ordering::SeqCst) {
                 for (_, b) in open.drain().chain(uploads.drain()) {
                     let _ = b.finish(&c, Some("CDP queue overflow"));
                 }
                 let _=c.execute("INSERT INTO log(id,tool,args,result) VALUES(?,'capture','{}','{\"error\":\"CDP queue overflow\"}')",[id]);
+            }
+            if event.method == "Runtime.bindingCalled" {
+                if event.params["name"] != "__browserLitePageError" {
+                    continue;
+                }
+                let Some(payload) = event.params["payload"].as_str() else {continue};
+                let Ok(mut details) = serde_json::from_str::<Value>(payload) else {continue};
+                if !matches!(details["kind"].as_str(), Some("error" | "unhandledrejection"))
+                    || !details["message"].is_string() || !details["stack"].is_string() {
+                    continue;
+                }
+                details["executionContextId"] = event.params["executionContextId"].clone();
+                event.method = "BrowserLite.pageException".into();
+                event.params = details;
             }
             if event.method != "Network.dataReceived" {
                 recording = c
@@ -419,6 +447,44 @@ mod tests {
         assert_eq!(p.bytes, 3);
         assert_eq!(storage, *b"abc");
         assert_eq!(p.hash.finalize(), Sha256::digest(b"abc"));
+    }
+    #[test]
+    fn full_volume_and_writer_crash_preserve_partial_data() -> Result<()> {
+        struct Limited(fs::File);
+        impl Write for Limited {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                if self.0.metadata()?.len() >= 3 { return Err(io::ErrorKind::StorageFull.into()); }
+                self.0.write(&buf[..buf.len().min(3)])
+            }
+            fn flush(&mut self) -> io::Result<()> {self.0.flush()}
+        }
+        let tmp = tempfile::tempdir()?;
+        let c = db(tmp.path())?;
+        let dir = tmp.path().join("bodies");
+        fs::create_dir(&dir)?;
+        let event = CdpEvent {method:"Network.responseReceived".into(), session_id:None,params:json!({"requestId":"id"})};
+        for crash in [false,true] {
+            let mut body = Body::open(&c,&dir,123456,&event,"response",&json!({"url":"http://localhost/"}))?;
+            let seq = body.seq;
+            let mut writer = Limited(body.file.try_clone()?);
+            let failure = body.progress.append(&mut writer,b"abcdef").unwrap_err();
+            assert_eq!(failure.kind(),io::ErrorKind::StorageFull);
+            let message = failure.to_string();
+            body.failure=Some(message.clone());
+            if crash { drop(body); } else { body.finish(&c,None)?; }
+            let result=query(&c,tmp.path(),123456,&json!({"action":"bodies","after":seq-1}))?;
+            let item=&result["entries"][0];
+            assert_eq!(item["bytes"],3);
+            assert_eq!(item["complete"],0);
+            if crash {
+                assert!(item["error"].as_str().unwrap().contains("interrupted"));
+            } else {
+                assert_eq!(item["error"],message);
+            }
+            let data=query(&c,tmp.path(),123456,&json!({"action":"body","seq":seq}))?;
+            assert_eq!(data["base64"],"YWJj");
+        }
+        Ok(())
     }
     #[test]
     fn segmented_reads_preserve_partial_data_and_report_interruptions() -> Result<()> {

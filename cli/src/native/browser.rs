@@ -1681,6 +1681,22 @@ impl BrowserManager {
         self.client
             .send_command_no_params("Network.enable", Some(session_id))
             .await?;
+        if std::env::var_os("BROWSERLITE_ENV").is_some() {
+            self.client
+                .send_command(
+                    "Runtime.addBinding",
+                    Some(json!({"name":"__browserLitePageError"})),
+                    Some(session_id),
+                )
+                .await?;
+            self.client
+                .send_command(
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    Some(json!({"source":include_str!("../lite/errors.js"),"runImmediately":true})),
+                    Some(session_id),
+                )
+                .await?;
+        }
         if std::env::var_os("BROWSERLITE_CAPTURE").is_some() {
             self.client
                 .send_command(

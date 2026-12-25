@@ -26,14 +26,15 @@ fn db(dir: &Path) -> Result<Connection> {
  CREATE INDEX IF NOT EXISTS body_env ON bodies(env,seq);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO settings VALUES ('maxSessions',1),('idleMs',300000),('pageSize',50),('previewBytes',65536),('warningBytes',268435456);")?;
+    c.execute_batch(events::SCHEMA)?;
     Ok(c)
 }
 
 pub fn schema() -> Value {
-    json!({"name":"browserlite","description":"Manage persistent environments. Pass a six-digit id as session to browser tools. Import trusted Chromium ZIP with kernel_import(path,version). create(config) sets first default. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit.","inputSchema":{"type":"object","required":["action"],"properties":{
- "action":{"enum":["list","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","log","settings","replay","bodies","body"]},
+    json!({"name":"browserlite","description":"Manage persistent environments. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. copy/edit merge config. export returns config for import. log uses after cursor. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
+ "action":{"enum":["list","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
  "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,language,timezone,width,height,scale,proxy"},
- "seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
+ "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
 }
 fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>> {
     let mut q = c.prepare(sql)?;
@@ -176,6 +177,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
         return list(c);
     };
     match op {
+        "timeline"|"events_export"|"flow_save"|"flows"|"task_start"|"task_stop"|"record_start"|"record_stop"|"clear_records"|"body_export"=>return events::manage(c,dir,id,a),
         "bodies" | "body" => return capture::query(c, dir, id, a),
         "export" => return Ok(cfg),
         "default" => {
@@ -235,6 +237,8 @@ fn kernel_path(c: &Connection, v: &str) -> Result<String> {
         })?,
     )
 }
+pub mod debug;
+mod events;
 pub mod bundle;
 pub mod capture;
 mod runtime;

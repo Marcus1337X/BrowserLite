@@ -64,6 +64,7 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         ),
         ("AGENT_BROWSER_ARGS".into(), flags.join(",")),
     ];
+    opts.push(("BROWSERLITE_ENV".into(),id.to_string()));
     if cfg["capture"] == true {
         fs::create_dir_all(dir.join("bodies"))?;
         opts.push(("BROWSERLITE_CAPTURE".into(), id.to_string()));
@@ -125,7 +126,10 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         if let Some(obj) = p["arguments"].as_object_mut() {
             obj.remove("session");
         }
-        let value = call(&p).unwrap_or_else(|e| response(json!(e), true));
+        let value=if name=="browserlite_debug"{
+            match debug::invoke(n,a){Ok(v)=>response(v,false),Err(e)=>response(json!(e.to_string()),true)}
+        }else{call(&p).unwrap_or_else(|e| response(json!(e), true))};
+        events::tool(c,n,name,a,&value)?;
         OPTIONS.with(|v| v.borrow_mut().clear());
         if name == "agent_browser_close" && value["isError"] != true {
             release(c, n)?;
@@ -135,7 +139,7 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     if name != "browserlite"
         || !matches!(
             a["action"].as_str(),
-            Some("log" | "list" | "body" | "bodies")
+            Some("log" | "list" | "body" | "bodies" | "timeline" | "events_export")
         )
     {
         c.execute(
@@ -154,6 +158,20 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
     let mut c = db(&root())?;
     if p["name"] == "browserlite" && p["arguments"]["action"] == "replay" {
         let mut out = vec![];
+        let args=&p["arguments"];
+        if let Some(name)=args["name"].as_str(){
+            let (id,_)=select(&c,args)?.ok_or("environment not found")?;
+            let data:String=c.query_row("SELECT steps FROM flows WHERE env=? AND name=?",params![id,name],|r|r.get(0))?;
+            let steps:Vec<Value>=serde_json::from_str(&data)?;
+            for (i,mut step) in steps.into_iter().enumerate(){
+                step["arguments"]["session"]=json!(id.to_string());
+                let r=invoke(&mut c,&step,call)?;
+                let failed=r["isError"]==true;
+                out.push(json!({"step":i+1,"result":r}));
+                if failed{return Ok(response(json!(out),true))}
+            }
+            return Ok(response(json!(out),false))
+        }
         for seq in p["arguments"]["steps"].as_array().ok_or("steps required")? {
             let (name, s, id): (String, String, i64) = c.query_row(
                 "SELECT tool,args,id FROM log WHERE seq=?1 AND tool!='browserlite'",

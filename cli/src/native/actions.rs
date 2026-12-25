@@ -11084,6 +11084,10 @@ async fn handle_content(state: &mut DaemonState) -> Result<Value, String> {
 }
 
 async fn handle_evaluate(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    if let Some(a)=cmd.get("liteDebug"){
+        let mgr=state.browser.as_ref().ok_or("Browser not launched")?;
+        return crate::lite::debug::run(&mgr.client,mgr.active_session_id()?,a).await;
+    }
     let script = cmd
         .get("script")
         .and_then(|v| v.as_str())

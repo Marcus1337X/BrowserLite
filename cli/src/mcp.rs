@@ -742,6 +742,7 @@ fn handle_request(
 fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, ProtocolError> {
     let mut tools = tools_for_config(config);
     if crate::lite::enabled() {
+        tools.insert(0, crate::lite::debug::schema());
         tools.insert(0, crate::lite::schema());
     }
     let start = tool_list_cursor(params, tools.len())?;

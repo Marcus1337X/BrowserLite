@@ -59,6 +59,7 @@ dependencies = [
  "image",
  "libc",
  "psl",
+ "regex-lite",
  "reqwest",
  "rusqlite",
  "rust-embed",
@@ -1239,6 +1240,12 @@ checksum = "caa0f4137e1c0a72f4c651489402276c8e8e1cf081f3b0ba156d2cbeef09e86a"
 dependencies = [
  "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d942b98df5e658f56f20d592c7f868833fe38115e65c33003d8cd224b0155da"
 
 [[package]]
 name = "reqwest"

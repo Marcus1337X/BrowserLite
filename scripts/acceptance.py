@@ -123,8 +123,8 @@ def rpc(method, params):
     return r["result"]
 
 
-def tool(name, **args):
-    result=rpc("tools/call",dict(name=name,arguments=args))
+def tool(tool_name, **args):
+    result=rpc("tools/call",dict(name=tool_name,arguments=args))
     if result.get("isError"):
         raise RuntimeError(str(result)[:500])
     t=result["content"][0]["text"]

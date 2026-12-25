@@ -271,8 +271,18 @@ def browser():
         w.onopen=()=>w.send('client');
         let es=new EventSource('/sse');es.onmessage=()=>es.close();
         let xhr=new XMLHttpRequest();xhr.open('GET','/xhr');xhr.send();
-        let external=document.createElement('script');external.src='/error.js';
-        document.body.appendChild(external);true""")
+        true""")
+        debug("Debugger.setPauseOnExceptions",state="uncaught")
+        try:
+            debug("BrowserLite.schedule",script="let external=document.createElement('script');external.src='/error.js';document.body.appendChild(external)")
+            paused=(event("Debugger.paused")[-1])["details"]
+            print("Exception pause",paused["reason"],str(paused.get("data"))[:320])
+            assert paused["reason"]=="exception"
+            assert "fixture exception" in paused["data"]["description"]
+            assert paused["callFrames"][0]["functionName"]=="failFixture"
+        finally:
+            debug("Debugger.setPauseOnExceptions",state="none")
+            debug("Debugger.resume")
         time.sleep(1)
         snapshot=app("events_export",config={"task":"browser"})
         observed=json.loads(Path(snapshot["file"]).read_text(encoding="utf8"))
@@ -280,10 +290,14 @@ def browser():
         for x in observed:
             if x["event"] in ("Network.webSocketFrameError","Network.loadingFailed","Runtime.exceptionThrown","Network.webSocketHandshakeResponseReceived"):
                 print(x["event"],str(x["details"])[:480])
-        for method,content in [("Network.webSocketFrameSent","client"),("Network.webSocketFrameReceived","hello"),("Network.eventSourceMessageReceived","green"),("Runtime.exceptionThrown","fixture exception")]:
+        for method,content in [("Network.webSocketFrameSent","client"),("Network.webSocketFrameReceived","hello"),("Network.eventSourceMessageReceived","green")]:
             print("Checking",method)
             assert content in str(event(method)),method
-        assert "failFixture" in str(event("Runtime.exceptionThrown"))
+        assert any(x["event"]=="Debugger.paused" and x["details"]==paused for x in observed)
+        errors=[x for x in observed if x["event"]=="Runtime.exceptionThrown"]
+        print("Passive exception notifications",len(errors))
+        if errors:
+            assert "failFixture" in str(errors) and "fixture exception" in str(errors)
         assert app("timeline",config={"regex":"/xhr$","method":"GET","status":200})["entries"]
         debug("Debugger.disable")
         out=app("events_export",config={"task":"browser"})
@@ -333,7 +347,7 @@ def browser():
             bp=debug("Debugger.setBreakpointByUrl",url=base+"/page",lineNumber=9)
             assert bp["locations"],bp
             debug("BrowserLite.schedule",script="runProbe()")
-            paused=event("Debugger.paused")[-1]
+            paused=eventually(lambda:next((x for x in reversed(event("Debugger.paused")) if bp["breakpointId"] in x["details"].get("hitBreakpoints",[])),None))
             source=debug("Debugger.getScriptSource",scriptId=paused["details"]["callFrames"][0]["location"]["scriptId"])
             assert "runProbe" in source["scriptSource"]
             debug("Debugger.removeBreakpoint",breakpointId=bp["breakpointId"])

@@ -24,7 +24,7 @@ jobs:
           key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
       - if: hashFiles('cli/ui/monitor.slint') != ''
         run: cargo run --locked --example preview
-      - name: Check exit detection against a loopback fixture
+      - name: Test GUI, exit detection and environment isolation on loopback
         shell: pwsh
         env:
           PYTHONUTF8: '1'
@@ -39,7 +39,7 @@ jobs:
             $source=[IO.File]::OpenRead($archive)
             try {$source.CopyTo($target)} finally {$source.Dispose()}
           } finally {$target.Dispose()}
-          python -u scripts/acceptance.py $exe region
+          python -u scripts/acceptance.py $exe browser
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('preview/*.png') != ''
         with:

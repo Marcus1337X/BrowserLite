@@ -36,6 +36,7 @@ struct Body {
     progress: Progress,
     expected: u64,
     failure: Option<String>,
+    stream_missed: bool,
 }
 pub(super) fn metadata(value: &Value) -> String {
     let fields: std::collections::BTreeMap<_, _> = value
@@ -81,6 +82,7 @@ impl Body {
             progress: Progress::default(),
             expected: 0,
             failure: None,
+            stream_missed: false,
         })
     }
     fn encoded(&mut self, s: &str) {
@@ -96,6 +98,23 @@ impl Body {
                 self.failure = Some(e.to_string());
                 break;
             }
+        }
+    }
+    fn needs_buffer(&self) -> bool {
+        self.progress.bytes == 0
+            && (1..=1024 * 1024).contains(&self.expected)
+            && (self.failure.is_none() || self.stream_missed)
+    }
+    fn buffered(&mut self, data: &Value) {
+        let Some(body) = data["body"].as_str() else {
+            self.failure = Some("missing response body".into());
+            return;
+        };
+        self.failure = None;
+        if data["base64Encoded"] == true {
+            self.encoded(body);
+        } else if let Err(e) = self.progress.append(&mut self.file, body.as_bytes()) {
+            self.failure = Some(e.to_string());
         }
     }
     fn finish(self, c: &Connection, reason: Option<&str>) -> rusqlite::Result<()> {
@@ -413,7 +432,10 @@ pub fn attach(client: &Arc<CdpClient>) {
                             Some(s) => b.encoded(s),
                             None => b.failure = Some("missing bufferedData".into()),
                         },
-                        Err(e) => b.failure = Some(e),
+                        Err(e) => {
+                            b.stream_missed = true;
+                            b.failure = Some(e);
+                        }
                     }
                     open.insert(key, b);
                 }
@@ -426,6 +448,24 @@ pub fn attach(client: &Arc<CdpClient>) {
                     }
                 }
                 "Network.loadingFinished" | "Network.loadingFailed" => {
+                    // Fast and cached responses can finish before streaming starts.
+                    // Only recover a known small, empty response from this CDP session.
+                    if event.method == "Network.loadingFinished" {
+                        if let Some(b) = open.get_mut(&key).filter(|b| b.needs_buffer()) {
+                            let Some(client) = weak.upgrade() else { break };
+                            match client
+                                .send_command(
+                                    "Network.getResponseBody",
+                                    Some(json!({"requestId":request})),
+                                    event.session_id.as_deref(),
+                                )
+                                .await
+                            {
+                                Ok(data) => b.buffered(&data),
+                                Err(e) => b.failure = Some(e),
+                            }
+                        }
+                    }
                     for b in [open.remove(&key), uploads.remove(&key)]
                         .into_iter()
                         .flatten()

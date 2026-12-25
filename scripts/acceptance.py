@@ -56,6 +56,14 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
         self.send_response(200)
         self.send_header("Connection","close")
+        if self.path in ("/tiny-text","/tiny-binary"):
+            binary=self.path=="/tiny-binary"
+            data=bytes(range(256)) if binary else "BrowserLite 快速响应".encode()
+            self.send_header("Content-Type","application/octet-stream" if binary else "text/plain; charset=utf-8")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path=="/crash":
             self.send_header("Content-Length",str(MiB))
             self.end_headers()
@@ -524,6 +532,16 @@ def tracked():
 def transfer():
     app("record_start")
     web("open",url=base+"/page")
+    def fast():
+        for endpoint,expected in (("/tiny-text","BrowserLite 快速响应".encode()),("/tiny-binary",bytes(range(256)))):
+            assert js("fetch('%s').then(r=>r.arrayBuffer()).then(b=>b.byteLength)"%endpoint)==len(expected)
+            def result():
+                return next((x for x in app("bodies",url=endpoint)["entries"] if x["kind"]=="response" and x["error"]!="capture pending or interrupted"),None)
+            item=eventually(result)
+            assert item["complete"] and item["bytes"]==len(expected),item
+            assert item["sha256"]==hashlib.sha256(expected).hexdigest()
+            assert base64.b64decode(app("body",seq=item["seq"])["base64"])==expected
+    check("immediate UTF-8 and binary responses",fast)
     def interrupted():
         js("fetch('/broken').then(r=>r.arrayBuffer()).catch(()=>{});true")
         def result():

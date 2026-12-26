@@ -104,72 +104,80 @@ impl Address {
     }
 }
 
-pub fn preflight(a:&Value)->Result<Option<Value>>{
-    if !matches!(a["action"].as_str(),Some("create"|"edit"|"copy"|"import"|"regenerate")){return Ok(None)}
+pub fn preflight(a: &Value) -> Result<Option<Value>> {
+    if !matches!(
+        a["action"].as_str(),
+        Some("create" | "edit" | "copy" | "import" | "regenerate")
+    ) {
+        return Ok(None);
+    }
     match a["config"].get("proxy") {
         None => Ok(None),
-        Some(Value::Null)=>detect("").map(Some),
-        Some(Value::String(s))=>Address::parse(s)?.test().map(Some),
-        _=>Err("请检查代理格式".into()),
+        Some(Value::Null) => detect("").map(Some),
+        Some(Value::String(s)) => Address::parse(s)?.test().map(Some),
+        _ => Err("请检查代理格式".into()),
     }
 }
 
-pub fn save_report(c:&Connection,id:i64,report:&Value)->Result<()>{
-    c.execute("INSERT OR REPLACE INTO exit_info(env,report) VALUES(?,?)",params![id,report.to_string()])?;
+pub fn save_report(c: &Connection, id: i64, report: &Value) -> Result<()> {
+    c.execute(
+        "INSERT OR REPLACE INTO exit_info(env,report) VALUES(?,?)",
+        params![id, report.to_string()],
+    )?;
     Ok(())
 }
 
-fn detect(proxy:&str)->Result<Value>{
-        let endpoint=locale::endpoint();
-        let mut cmd = Command::new(
-            PathBuf::from(env::var_os("SystemRoot").ok_or("缺少系统路径")?)
-                .join("System32/curl.exe"),
-        );
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
+fn detect(proxy: &str) -> Result<Value> {
+    let endpoint = locale::endpoint();
+    let mut cmd = Command::new(
+        PathBuf::from(env::var_os("SystemRoot").ok_or("缺少系统路径")?).join("System32/curl.exe"),
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd
+        .args([
+            "-q",
+            "--silent",
+            "--fail",
+            "--max-filesize",
+            "65536",
+            "--max-time",
+            "8",
+            "--noproxy",
+            "",
+            "--config",
+            "-",
+            &endpoint,
+        ])
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    writeln!(
+        child.stdin.take().ok_or("无法启动连接测试")?,
+        "proxy = \"{proxy}\""
+    )?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(match output.status.code() {
+            Some(28) => "检测超时，未保存",
+            Some(5 | 6 | 7) => "无法连接，请检查地址和端口",
+            Some(67 | 97) => "代理握手失败，请检查协议和账号",
+            _ => "出口检测失败，请检查网络和代理凭据",
         }
-        let mut child = cmd
-            .args([
-                "-q",
-                "--silent",
-                "--fail",
-                "--max-filesize",
-                "65536",
-                "--max-time",
-                "8",
-                "--noproxy",
-                "",
-                "--config",
-                "-",
-                &endpoint,
-            ])
-            .env_remove("NO_PROXY")
-            .env_remove("no_proxy")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        writeln!(
-            child.stdin.take().ok_or("无法启动连接测试")?,
-            "proxy = \"{proxy}\""
-        )?;
-        let output = child.wait_with_output()?;
-        if !output.status.success(){
-            return Err(match output.status.code(){
-                Some(28)=>"检测超时，未保存",
-                Some(5|6|7)=>"无法连接，请检查地址和端口",
-                Some(67|97)=>"代理握手失败，请检查协议和账号",
-                _=>"出口检测失败，请检查网络和代理凭据",
-            }.into());
-        }
-        let value=serde_json::from_slice::<Value>(&output.stdout).map_err(|_|"未取得有效出口 IP")?;
-        let mut report=locale::parse(&value)?;
-        report["checked"]=json!(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
-        report["provider"]=json!(endpoint);
-        report["status"]=json!("已检测出口 IP");
-        Ok(report)
+        .into());
+    }
+    let value = serde_json::from_slice::<Value>(&output.stdout).map_err(|_| "未取得有效出口 IP")?;
+    let mut report = locale::parse(&value)?;
+    report["checked"] = json!(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+    report["provider"] = json!(endpoint);
+    report["status"] = json!("已检测出口 IP");
+    Ok(report)
 }
 
 #[test]

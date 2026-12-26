@@ -35,10 +35,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![("核心数量","8"),("运行内存","8 GiB"),("图形厂商","Google Inc. (NVIDIA)"),("图形渲染","ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)")],
         vec![("所在地区","中国"),("系统时区","Asia/Shanghai"),("系统语言","zh-CN")],
     ].into_iter().enumerate().map(|(i,rows)|Group{kind:i as i32, rows:model(rows.into_iter().map(|(k,v)|Fact{caption:k.into(),content:v.into(),long:v.len()>32}).collect())}).collect();
-    let flag = image::load_from_memory(include_bytes!("../ui/art/flags.png"))?.crop_imm(2098,0,40,28).to_rgba8();
-    let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(flag.as_raw(),40,28);
+    let flag = image::load_from_memory(include_bytes!("../ui/art/flags.png"))?
+        .crop_imm(2098, 0, 40, 28)
+        .to_rgba8();
+    let pixels =
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(flag.as_raw(), 40, 28);
     ui.set_profiles(model(vec![Profile {
-        region:Region{code:"CN".into(), label:"中国".into(),flag:slint::Image::from_rgba8(pixels)},
+        region: Region {
+            code: "CN".into(),
+            label: "中国".into(),
+            flag: slint::Image::from_rgba8(pixels),
+        },
         key: "121639".into(),
         label: "环境 01".into(),
         seed: "216573909".into(),

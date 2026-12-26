@@ -403,6 +403,7 @@ pub const RENDERS_INIT: &str = r#"
   function walkFiber(fiber) {
     walkSiblings(fiber);
   }
+  return window.__AB_RENDERS_ACTIVE__ === true;
 })()
 "#;
 

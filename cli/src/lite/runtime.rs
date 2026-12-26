@@ -74,7 +74,11 @@ fn launch(c: &Connection, id: i64, cfg: &Value, owner: u32) -> Result<()> {
         return Err("missing kernel".into());
     }
     let flags = launch_flags(v, cfg)?;
+    let download = dir.join("profiles").join(id.to_string()).join("downloads");
+    fs::create_dir_all(&download)?;
     let mut opts = vec![
+        ("AGENT_BROWSER_DOWNLOAD_PATH".into(), download.display().to_string()),
+        ("AGENT_BROWSER_ENABLE".into(), "react-devtools".into()),
         ("BROWSERLITE_KERNEL".into(), v.to_owned()),
         ("BROWSERLITE_OWNER".into(), owner.to_string()),
         ("AGENT_BROWSER_SESSION".into(), id.to_string()),
@@ -220,9 +224,13 @@ fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: 
         tx.commit()?;
         response(data, false)
     } else {
-        let Some((n, cfg)) = select(&tx, a)? else {
-            return Ok(response(list(&tx)?, true));
+        // Browser tools own their "id" (React node or confirmation token).
+        // Only "session" selects a profile. Never return unrelated configs on error.
+        let target = match a.get("session") {
+            Some(session) => json!({"session": session}),
+            None => json!({}),
         };
+        let (n, cfg) = select(&tx, &target)?.ok_or("环境不存在")?;
         id = Some(n);
         if a.get("extraArgs").is_some() {
             return Err("configure launch options in the environment".into());
@@ -297,7 +305,9 @@ fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: 
                     params![fields.to_string(),n])?;
             }
         }
-        events::tool(c, n, name, a, &value)?;
+        if !name.starts_with("agent_browser_clipboard_") {
+            events::tool(c, n, name, a, &value)?;
+        }
         if (name == "agent_browser_close" && value["isError"] != true)
             || (value["isError"] == true
                 && !crate::connection::daemon_ready(&n.to_string())
@@ -307,11 +317,11 @@ fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: 
         }
         value
     };
-    if name != "browserlite"
-        || !matches!(
+    if !name.starts_with("agent_browser_clipboard_")
+        && (name != "browserlite" || !matches!(
             a["action"].as_str(),
-            Some("log" | "list" | "body" | "bodies" | "timeline" | "events_export")
-        )
+            Some("log" | "list" | "body" | "bodies" | "timeline" | "events_export" | "delete")
+        ))
     {
         c.execute(
             "INSERT INTO log(id,tool,args,result) VALUES(?1,?2,?3,?4)",
@@ -346,7 +356,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
     let mut c = db(&root())?;
     if p["name"] == "browserlite" && p["arguments"]["action"] == "network_test" {
         let Some((id, _)) = select(&c, &p["arguments"])? else {
-            return Ok(response(list(&c)?, true));
+            return Err("环境不存在".into());
         };
         let report: Option<String> = c
             .query_row("SELECT report FROM exit_info WHERE env=?", [id], |r| {
@@ -378,7 +388,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
     if p["name"] == "browserlite" && p["arguments"]["action"] == "restart" {
         let a = &p["arguments"];
         let Some((id, _)) = select(&c, a)? else {
-            return Ok(response(list(&c)?, true));
+            return Err("环境不存在".into());
         };
         let close = invoke(
             &mut c,

@@ -3185,6 +3185,7 @@ mod tests {
             mime_type: mime.to_string(),
             redirect_url: String::new(),
             response_body_size: body.len() as i64,
+            decoded_body_size: None,
             cdp_timing: None,
             loading_finished_timestamp: None,
             response_started_timestamp: None,

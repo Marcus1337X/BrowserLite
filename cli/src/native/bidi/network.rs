@@ -987,6 +987,7 @@ fn request_started(state: &mut DaemonState, p: &Value) {
             resource_type: resource_type.to_string(),
             http_version: "HTTP/1.1".to_string(),
             response_body_size: -1,
+            decoded_body_size: None,
             ..Default::default()
         });
     }

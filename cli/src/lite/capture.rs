@@ -222,14 +222,41 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     )
 }
 
-fn upload(body: &mut Body, req: &Value) {
-    let length = req["headers"]
+fn content_length(headers: &Value) -> Option<u64> {
+    headers
         .as_object()
         .and_then(|h| {
             h.iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
         })
-        .and_then(|(_, v)| v.as_str()?.parse::<u64>().ok());
+        .and_then(|(_, v)| v.as_str()?.trim().parse::<u64>().ok())
+}
+
+// ExtraInfo may precede or follow the request. CDP reuses requestId on
+// redirects, so skip exactly the previous hops that emitted extra info.
+fn verify_upload(c: &Connection, id: i64, session: &str, key: &(Option<String>, String), b: &mut Body) {
+    if b.failure.as_deref() != Some("upload length not verified") {
+        return;
+    }
+    let headers = c.query_row(
+        "SELECT json_extract(details,'$.headers') FROM events
+         WHERE env=?1 AND session=?2 AND tab IS ?3 AND request=?4
+         AND event='Network.requestWillBeSentExtraInfo'
+         ORDER BY seq LIMIT 1 OFFSET (
+           SELECT count(*) FROM events WHERE env=?1 AND session=?2 AND tab IS ?3 AND request=?4
+           AND event='Network.requestWillBeSent' AND json_extract(details,'$.redirectHasExtraInfo')=1
+         )",
+        params![id, session, key.0, key.1], |r| r.get::<_,String>(0));
+    if let Some(length) = headers.ok().and_then(|h| serde_json::from_str::<Value>(&h).ok())
+        .and_then(|v| content_length(&v))
+    {
+        b.expected = length;
+        b.failure = None;
+    }
+}
+
+fn upload(body: &mut Body, req: &Value) {
+    let length = content_length(&req["headers"]);
     if let Some(parts) = req["postDataEntries"].as_array() {
         for part in parts {
             if let Some(s) = part["bytes"].as_str() {
@@ -395,6 +422,10 @@ pub fn attach(client: &Arc<CdpClient>) {
                     if let Some(b) = open.remove(&key) {
                         let _ = b.finish(&c, Some("redirect before end"));
                     }
+                    if let Some(previous) = uploads.remove(&key) {
+                        let reason = p.get("redirectResponse").is_none().then_some("upload interrupted");
+                        let _ = previous.finish(&c, reason);
+                    }
                     if p["request"]["hasPostData"] == true {
                         let Ok(mut b) = Body::open(&c, &dir, id, &event, "request", &p["request"])
                         else {
@@ -408,10 +439,14 @@ pub fn attach(client: &Arc<CdpClient>) {
                                 }
                             }
                         }
-                        if let Some(previous) = uploads.insert(key, b) {
-                            let _ =
-                                previous.finish(&c, Some("upload redirected before completion"));
-                        }
+                        verify_upload(&c, id, &session, &key, &mut b);
+                        uploads.insert(key, b);
+                    }
+                }
+                "Network.requestWillBeSentExtraInfo" => {
+                    if let Some(b) = uploads.get_mut(&key) {
+                        verify_upload(&c, id, &session, &key, b);
+                    }
                     }
                 }
                 "Network.responseReceived" => {
@@ -490,6 +525,51 @@ pub fn attach(client: &Arc<CdpClient>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn extra_headers_are_scoped_to_the_redirect_hop() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let c = db(tmp.path())?;
+        let key = (Some("tab".to_owned()), "req".to_owned());
+        let event = |name: &str, mut p: Value| {
+            p["requestId"] = json!("req");
+            CdpEvent { method: format!("Network.{name}"), session_id: key.0.clone(), params: p }
+        };
+        let extra = |n: u64| event("requestWillBeSentExtraInfo",
+            json!({"headers":{"content-length":n.to_string()}}));
+        let first = event("requestWillBeSent", json!({"request":{"url":"/a","method":"POST"}}));
+        let second = event("requestWillBeSent", json!({"request":{"url":"/b","method":"POST"},
+            "redirectResponse":{"status":307},"redirectHasExtraInfo":true}));
+        let first_extra = extra(3);
+        let second_extra = extra(5);
+        for e in [&first_extra, &first, &second, &second_extra] {
+            events::record(&c, 123456, "test", e)?;
+            if e.method == "Network.requestWillBeSent" {
+                let mut b = Body::open(&c, tmp.path(), 123456, e, "request", &e.params["request"])?;
+                upload(&mut b, &json!({"postData":"abc"}));
+                verify_upload(&c, 123456, "test", &key, &mut b);
+                if e.params["redirectHasExtraInfo"] == true {
+                    assert!(b.failure.is_some(), "must not reuse the previous hop length");
+                } else {
+                    assert!(b.failure.is_none());
+                }
+            }
+        }
+        let mut b = Body::open(&c, tmp.path(), 123456, &second, "request", &second.params["request"])?;
+        upload(&mut b, &json!({"postData":"abc"}));
+        verify_upload(&c, 123456, "test", &key, &mut b);
+        assert_eq!(b.expected, 5);
+        let seq = b.seq;
+        b.finish(&c, None)?;
+        assert!(!c.query_row("SELECT complete FROM bodies WHERE seq=?", [seq], |r| r.get::<_,bool>(0))?);
+        let response = event("responseReceived", json!({"response":{"url":"/b","status":201}}));
+        events::record(&c, 123456, "test", &response)?;
+        let timeline = events::manage(&c, tmp.path(), 123456,
+            &json!({"action":"timeline","config":{"event":"Network.requestWillBeSent"}}))?;
+        assert_eq!(timeline["entries"][0]["status"], 307);
+        assert_eq!(timeline["entries"][1]["status"], 201);
+        Ok(())
+    }
+
     #[test]
     fn index_keeps_headers_without_duplicating_uploads() {
         let req = json!({"method":"POST","headers":{"X":"raw"},"postData":"abc","postDataEntries":[{"bytes":"YWJj"}]});

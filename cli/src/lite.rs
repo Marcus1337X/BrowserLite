@@ -277,10 +277,7 @@ fn manage(
         _ => {}
     }
     let Some((mut id, mut cfg)) = select(c, a)? else {
-        if verified.is_some() {
-            return Err("所选环境已不存在".into());
-        }
-        return list(c);
+        return Err("所选环境已不存在".into());
     };
     match op {
         "timeline" | "events_export" | "flow_save" | "flows" | "task_start" | "task_stop"
@@ -301,7 +298,19 @@ fn manage(
                 return Err("close environment first".into());
             }
             c.execute("UPDATE env SET selected=1 WHERE id=(SELECT min(id) FROM env WHERE cfg IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM env WHERE selected=1)",[])?;
-            c.execute("DELETE FROM exit_info WHERE env=?", [id])?;
+            // Keep only the retired number. Never reuse a deleted identity.
+            events::manage(c, dir, id, &json!({"action":"clear_records"}))?;
+            for table in ["exit_info", "flows", "tasks", "recording", "debugging"] {
+                c.execute(&format!("DELETE FROM {table} WHERE env=?"), [id])?;
+            }
+            c.execute("DELETE FROM log WHERE id=?", [id])?;
+            c.execute("DELETE FROM gui_session WHERE id=?", [id])?;
+            for kind in crate::session_files::SessionFile::ALL {
+                let file = kind.path_in(&dir.join("sessions"), &id.to_string());
+                if file.is_file() {
+                    fs::remove_file(file)?;
+                }
+            }
             let path = dir.join("profiles").join(id.to_string());
             if path.exists() {
                 fs::remove_dir_all(path)?

@@ -29,4 +29,6 @@ jobs:
           $p='dist/BrowserLite-windows-x64.zip'
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
           Expand-Archive $p -DestinationPath 'dist/lab'
+          npm install --prefix dist/lab --no-save --ignore-scripts --no-audit --no-fund react@18.3.1 react-dom@18.3.1
+          if ($LASTEXITCODE) { throw 'Failed to prepare React test page' }
           python -u scripts/mcp-desktop.py 'dist/lab/BrowserLite.exe'

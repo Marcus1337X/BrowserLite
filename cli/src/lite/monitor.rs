@@ -341,7 +341,9 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
         }
     }
     manage(&tx, &root(), &a, verified.as_ref())?;
-    log_gui(&tx, id, &a)?;
+    if a["action"] != "delete" {
+        log_gui(&tx, id, &a)?;
+    }
     tx.commit()?;
     Ok(())
 }

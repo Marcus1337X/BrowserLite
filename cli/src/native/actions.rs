@@ -148,8 +148,10 @@ pub struct HarEntry {
     pub response_headers: Vec<(String, String)>,
     pub mime_type: String,
     pub redirect_url: String,
-    /// Updated by `Network.loadingFinished` for final accuracy.
+    /// Encoded payload bytes only. CDP loadingFinished includes headers.
     pub response_body_size: i64,
+    /// Sum of decoded CDP chunks, independent of HAR body embedding limits.
+    pub decoded_body_size: Option<i64>,
     /// Raw CDP `ResourceTiming` object from `Network.responseReceived`.
     pub cdp_timing: Option<Value>,
     /// Monotonic timestamp (seconds) from `Network.loadingFinished`; used to
@@ -816,6 +818,8 @@ pub struct DaemonState {
     event_rx: Option<broadcast::Receiver<CdpEvent>>,
     /// Downloads seen on the attached browser, for `wait --download`.
     downloads: DownloadLedger,
+    lite_clipboard: String,
+    render_scripts: std::collections::HashMap<String, String>,
     pub webmcp: webmcp::RuntimeState,
     /// Whether the active launch opted into Chrome's experimental WebMCP features.
     pub webmcp_enabled: bool,
@@ -1364,6 +1368,8 @@ impl DaemonState {
             recording_state: RecordingState::new(),
             event_rx: None,
             downloads: DownloadLedger::default(),
+            lite_clipboard: String::new(),
+            render_scripts: Default::default(),
             webmcp: webmcp::RuntimeState::default(),
             webmcp_enabled: false,
             screencasting: false,
@@ -3585,6 +3591,7 @@ impl DaemonState {
                                             .find(|e| e.request_id == request_id)
                                         {
                                             har_fill_response(prev, redirect);
+                                            har_finish_sizes(prev);
                                             prev.loading_finished_timestamp = event
                                                 .params
                                                 .get("timestamp")
@@ -3612,6 +3619,7 @@ impl DaemonState {
                                             mime_type: String::new(),
                                             redirect_url: String::new(),
                                             response_body_size: -1,
+                                            decoded_body_size: None,
                                             cdp_timing: None,
                                             loading_finished_timestamp: None,
                                             response_started_timestamp: None,
@@ -3716,7 +3724,14 @@ impl DaemonState {
                         "Network.dataReceived" if self.har_recording => {
                             if let Some(id) = event.params.get("requestId").and_then(|v| v.as_str())
                             {
-                                if self.har_entries.iter().rev().any(|e| e.request_id == id) {
+                                if let Some(entry) = self.har_entries.iter_mut().rev().find(|e| e.request_id == id) {
+                                    if let Some(len) = event.params["dataLength"].as_i64() {
+                                        let total = entry.decoded_body_size.get_or_insert(0);
+                                        *total = total.saturating_add(len.max(0));
+                                    }
+                                    if let Some(len) = event.params["encodedDataLength"].as_i64().filter(|v| *v > 0) {
+                                        entry.response_body_size = entry.response_body_size.max(0).saturating_add(len);
+                                    }
                                     self.har_progress
                                         .insert(id.to_string(), std::time::Instant::now());
                                 }
@@ -3733,10 +3748,6 @@ impl DaemonState {
                             if self.har_recording {
                                 let timestamp =
                                     event.params.get("timestamp").and_then(|v| v.as_f64());
-                                let encoded_data_length = event
-                                    .params
-                                    .get("encodedDataLength")
-                                    .and_then(|v| v.as_i64());
                                 if let Some(entry) = self
                                     .har_entries
                                     .iter_mut()
@@ -3746,9 +3757,7 @@ impl DaemonState {
                                     if let Some(ts) = timestamp {
                                         entry.loading_finished_timestamp = Some(ts);
                                     }
-                                    if let Some(len) = encoded_data_length {
-                                        entry.response_body_size = len;
-                                    }
+                                    har_finish_sizes(entry);
                                     if self.har_content_mode != HarContentMode::None {
                                         har_finished_requests.push((
                                             request_id.to_string(),
@@ -14425,8 +14434,13 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
 
-    // Set download behavior to save to the parent directory
-    mgr.set_download_behavior(download_dir_str).await?;
+    // Managed Chromix already saves to its own configured directory. Keep
+    // Chromium on that normal path; only Rust handles the canonical destination.
+    let managed = std::env::var_os("BROWSERLITE_ENV").is_some() && mgr.download_path.is_some();
+    if !managed {
+        mgr.set_download_behavior(download_dir_str).await?;
+    }
+    let saved_file;
 
     // Subscribe to CDP events before clicking so we don't miss the download event
     let mut rx = mgr.client.subscribe();
@@ -14477,7 +14491,7 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
                     "Page.downloadWillBegin",
                 ) {
                     if let Some(guid) = event.params.get("guid").and_then(|v| v.as_str()) {
-                        downloaded_guid = Some(guid.to_string());
+                        downloaded_guid.get_or_insert_with(|| guid.to_string());
                     }
                 }
                 // Check for download completion or cancellation
@@ -14486,9 +14500,17 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
                     "Browser.downloadProgress",
                     "Page.downloadProgress",
                 ) {
+                    let Some(guid) = downloaded_guid.as_deref() else { continue };
+                    if event.params["guid"].as_str() != Some(guid) {
+                        continue;
+                    }
                     match event.params.get("state").and_then(|v| v.as_str()) {
-                        Some("completed") => break,
+                        Some("completed") => {
+                            saved_file = event.params["filePath"].as_str().map(PathBuf::from);
+                            break;
+                        }
                         Some("canceled") => {
+                            state.downloads.mark_claimed(guid);
                             return Err("Download was canceled".to_string());
                         }
                         _ => {}
@@ -14503,6 +14525,16 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
 
     if let Some(ref guid) = downloaded_guid {
         state.downloads.mark_claimed(guid);
+    }
+
+    if managed {
+        let saved = saved_file.ok_or("Missing completed download path")?;
+        if !wait_for_downloaded_file(&saved).await
+            || !may_move_download(&saved, true, mgr.download_path.as_deref())
+        {
+            return Err("Download missing or outside the environment directory".into());
+        }
+        return move_download(&saved, path_str);
     }
 
     // With "allowAndName" behavior, Chrome saves the file using the GUID as filename.
@@ -15195,14 +15227,23 @@ async fn handle_react_inspect(cmd: &Value, state: &DaemonState) -> Result<Value,
     Ok(parsed)
 }
 
-async fn handle_react_renders_start(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+async fn handle_react_renders_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let sid = mgr.active_session_id()?.to_owned();
+    if state.render_scripts.contains_key(&sid) {
+        return Err("React renders recording already active".into());
+    }
     // Install for future navigations, then evaluate immediately so the
     // current page starts recording without a reload.
     let identifier = mgr
         .add_script_to_evaluate(react::scripts::RENDERS_INIT)
         .await?;
-    mgr.evaluate(react::scripts::RENDERS_INIT, None).await?;
+    let started = mgr.evaluate(react::scripts::RENDERS_INIT, None).await;
+    if started != Ok(Value::Bool(true)) {
+        let _ = mgr.remove_script_to_evaluate(&identifier).await;
+        return Err(started.err().unwrap_or_else(|| "React DevTools hook unavailable".into()));
+    }
+    state.render_scripts.insert(sid, identifier.clone());
     let _ = cmd;
     Ok(json!({
         "recording": true,
@@ -15211,8 +15252,13 @@ async fn handle_react_renders_start(cmd: &Value, state: &DaemonState) -> Result<
     }))
 }
 
-async fn handle_react_renders_stop(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+async fn handle_react_renders_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let sid = mgr.active_session_id()?.to_owned();
+    if let Some(identifier) = state.render_scripts.get(&sid) {
+        mgr.remove_script_to_evaluate(identifier).await?;
+        state.render_scripts.remove(&sid);
+    }
     let result = mgr.evaluate(react::scripts::RENDERS_STOP, None).await?;
     let data_json = parse_json_string(result, "react renders stop")?;
     let data: react::RendersData = serde_json::from_value(data_json.clone())
@@ -15489,6 +15535,38 @@ async fn handle_clipboard(cmd: &Value, state: &mut DaemonState) -> Result<Value,
         )
     };
 
+    // Managed environments exchange plain text only inside their own daemon.
+    // Never grant a page permission to read the desktop clipboard.
+    if std::env::var_os("BROWSERLITE_ENV").is_some() {
+        return match action {
+            "write" => {
+                let text = cmd["text"].as_str().or_else(|| cmd["value"].as_str())
+                    .ok_or("Missing clipboard text")?;
+                state.lite_clipboard = text.to_owned();
+                Ok(json!({"written": text}))
+            }
+            "read" => Ok(json!({"text":state.lite_clipboard})),
+            "copy" => {
+                let value = state.browser.as_ref().ok_or("Browser not launched")?
+                    .evaluate(r#"(() => {
+                        const e = document.activeElement;
+                        if (e && typeof e.selectionStart === 'number') {
+                            return e.value.slice(e.selectionStart,e.selectionEnd);
+                        }
+                        return window.getSelection()?.toString() ?? '';
+                    })()"#, None).await?;
+                let selected = value.as_str().filter(|s| !s.is_empty()).ok_or("没有选中的文本")?;
+                state.lite_clipboard = selected.to_owned();
+                Ok(json!({"copied":true}))
+            }
+            "paste" => {
+                client.send_command("Input.insertText", Some(json!({"text":state.lite_clipboard})),
+                    Some(&session_id)).await?;
+                Ok(json!({"pasted":true}))
+            }
+            _ => Err("Unknown clipboard operation".into()),
+        };
+    }
     // cfg! is compile-time; assumes the browser runs on the same OS as the CLI binary.
     let modifier: i32 = if cfg!(target_os = "macos") { 4 } else { 2 };
 
@@ -19064,7 +19142,7 @@ fn har_entry_to_json(e: &HarEntry) -> Value {
     }
 
     let mut content = json!({
-        "size": e.response_body_size,
+        "size": e.decoded_body_size.unwrap_or(e.response_body_size),
         "mimeType": mime_type,
     });
     if let Some(body) = &e.response_body {
@@ -19177,8 +19255,27 @@ fn tracked_fill_response(tracker: &mut RequestTracker, request_id: &str, respons
     tracker.attach_response(request_id, status, mime_type, headers);
 }
 
-/// Copies a CDP `Response` (from `responseReceived` or a `redirectResponse`)
-/// onto its HAR entry.
+/// CDP loadingFinished includes response headers. Prefer payload lengths.
+fn har_finish_sizes(entry: &mut HarEntry) {
+    if entry.method == "HEAD" || matches!(entry.status, Some(204 | 205 | 304)) {
+        entry.response_body_size = 0;
+        entry.decoded_body_size = Some(0);
+        return;
+    }
+    let header = |key: &str| entry.response_headers.iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+        .map(|(_, value)| value.trim());
+    let compressed = header("content-encoding").is_some_and(|v| !v.eq_ignore_ascii_case("identity"));
+    if let Some(len) = header("content-length").and_then(|v| v.parse::<i64>().ok()).filter(|v| *v >= 0) {
+        entry.response_body_size = len;
+    } else if !compressed {
+        entry.response_body_size = entry.decoded_body_size.unwrap_or(entry.response_body_size);
+    }
+    if !compressed && entry.decoded_body_size.is_none() && entry.response_body_size >= 0 {
+        entry.decoded_body_size = Some(entry.response_body_size);
+    }
+}
+
 fn har_fill_response(entry: &mut HarEntry, response: &Value) {
     entry.status = response.get("status").and_then(|v| v.as_i64());
     entry.status_text = network::clip(
@@ -19207,10 +19304,8 @@ fn har_fill_response(entry: &mut HarEntry, response: &Value) {
         .find(|(k, _)| k.eq_ignore_ascii_case("location"))
         .map(|(_, v)| network::clip(v, network::MAX_REQUEST_URL_BYTES))
         .unwrap_or_default();
-    entry.response_body_size = response
-        .get("encodedDataLength")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(-1);
+    entry.response_body_size = -1;
+    entry.decoded_body_size = None;
     entry.cdp_timing = response.get("timing").cloned();
     entry.remote_addr = response
         .get("remoteIPAddress")
@@ -21307,11 +21402,19 @@ async fn handle_auth_login(cmd: &Value, state: &mut DaemonState) -> Result<Value
 // Confirmation handlers (stub)
 // ---------------------------------------------------------------------------
 
-pub(crate) async fn handle_confirm(_cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
-    let pending = state
-        .pending_confirmation
-        .take()
-        .ok_or("No pending confirmation")?;
+fn take_confirmation(cmd: &Value, state: &mut DaemonState) -> Result<PendingConfirmation, String> {
+    let pending = state.pending_confirmation.as_ref().ok_or("No pending confirmation")?;
+    if std::env::var_os("BROWSERLITE_ENV").is_some() {
+        let requested = cmd["confirmationId"].as_str().ok_or("Missing confirmation ID")?;
+        if pending.cmd["id"].as_str() != Some(requested) {
+            return Err("Confirmation ID mismatch".into());
+        }
+    }
+    state.pending_confirmation.take().ok_or_else(|| "No pending confirmation".into())
+}
+
+pub(crate) async fn handle_confirm(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let pending = take_confirmation(cmd, state)?;
 
     let mut approved_actions = pending.approved_actions.clone();
     if !approved_actions.iter().any(|a| a == &pending.action) {
@@ -21352,11 +21455,8 @@ fn confirmation_replay_command(cmd: &Value) -> Value {
     replay
 }
 
-pub(crate) async fn handle_deny(_cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
-    let pending = state
-        .pending_confirmation
-        .take()
-        .ok_or("No pending confirmation")?;
+pub(crate) async fn handle_deny(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let pending = take_confirmation(cmd, state)?;
 
     Ok(json!({ "denied": true, "action": pending.action }))
 }
@@ -23261,6 +23361,7 @@ pub(crate) mod tests {
             mime_type: "application/json".to_string(),
             redirect_url: String::new(),
             response_body_size: 2,
+            decoded_body_size: None,
             cdp_timing: None,
             response_started_timestamp: None,
             response_completed_timestamp: None,
@@ -36126,6 +36227,25 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
     }
 
     #[test]
+    fn har_content_length_is_distinct_from_decoded_size() {
+        let mut entry = HarEntry {
+            method: "GET".into(),
+            response_headers: vec![("Content-Length".into(), "32".into()),
+                                   ("Content-Encoding".into(), "gzip".into())],
+            decoded_body_size: Some(100),
+            ..Default::default()
+        };
+        har_finish_sizes(&mut entry);
+        let result = har_entry_to_json(&entry);
+        assert_eq!(result["response"]["bodySize"], 32);
+        assert_eq!(result["response"]["content"]["size"], 100);
+        entry.method = "HEAD".into();
+        har_finish_sizes(&mut entry);
+        assert_eq!(entry.response_body_size, 0);
+        assert_eq!(entry.decoded_body_size, Some(0));
+    }
+
+    #[test]
     fn test_har_entry_to_json_enriches_request_and_response() {
         // wall_time: 2026-03-15T12:00:00Z = 1_773_576_000
         let entry = HarEntry {
@@ -36159,6 +36279,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
             mime_type: "application/json".to_string(),
             redirect_url: "https://example.com/api/1".to_string(),
             response_body_size: 42,
+            decoded_body_size: None,
             cdp_timing: None,
             loading_finished_timestamp: None,
             response_started_timestamp: Some(1773576000.4),
@@ -36217,6 +36338,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
             mime_type: "application/json".to_string(),
             redirect_url: String::new(),
             response_body_size: 13,
+            decoded_body_size: None,
             cdp_timing: None,
             loading_finished_timestamp: None,
             response_started_timestamp: None,
@@ -36321,6 +36443,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
             mime_type: "text/html".to_string(),
             redirect_url: String::new(),
             response_body_size: 0,
+            decoded_body_size: None,
             cdp_timing: None,
             loading_finished_timestamp: None,
             response_started_timestamp: None,
@@ -36533,6 +36656,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
             mime_type: "text/html".to_string(),
             redirect_url: String::new(),
             response_body_size: 128,
+            decoded_body_size: None,
             cdp_timing: None,
             loading_finished_timestamp: None,
             response_started_timestamp: None,
@@ -38442,6 +38566,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
             mime_type: "application/json".to_string(),
             redirect_url: String::new(),
             response_body_size: response_body.len() as i64,
+            decoded_body_size: None,
             cdp_timing: None,
             loading_finished_timestamp: None,
             response_started_timestamp: None,
@@ -38518,6 +38643,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
             mime_type: "text/html".to_string(),
             redirect_url: String::new(),
             response_body_size: 64,
+            decoded_body_size: None,
             cdp_timing: None,
             loading_finished_timestamp: None,
             response_started_timestamp: None,

@@ -174,9 +174,11 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     let limit = c.query_row("SELECT value FROM settings WHERE key='pageSize'", [], |r| {
         r.get::<_, usize>(0)
     })?;
-    let mut stmt=c.prepare("SELECT json_object('seq',e.seq,'at',e.at,'task',e.task,'session',e.session,'tab',e.tab,'request',e.request,'event',e.event,'url',coalesce(e.url,q.url),'method',coalesce(e.method,q.method),'resource',coalesce(e.resource,q.resource),'status',coalesce(e.status,r.status),'details',json(e.details)) FROM events e
+    let mut stmt=c.prepare("SELECT json_object('seq',e.seq,'at',e.at,'task',e.task,'session',e.session,'tab',e.tab,'request',e.request,'event',e.event,'url',coalesce(e.url,q.url),'method',coalesce(e.method,q.method),'resource',coalesce(e.resource,q.resource),'status',coalesce(e.status,r.status,json_extract(r.details,'$.redirectResponse.status')),'details',json(e.details)) FROM events e
     LEFT JOIN events q ON q.seq=(SELECT max(seq) FROM events WHERE env=e.env AND session=e.session AND tab=e.tab AND request=e.request AND event='Network.requestWillBeSent' AND seq<=e.seq)
-    LEFT JOIN events r ON r.seq=(SELECT max(seq) FROM events WHERE env=e.env AND session=e.session AND tab=e.tab AND request=e.request AND event='Network.responseReceived')
+    LEFT JOIN events r ON r.seq=(SELECT min(seq) FROM events
+      WHERE env=q.env AND session=q.session AND tab=q.tab AND request=q.request AND seq>q.seq
+      AND event IN ('Network.responseReceived','Network.requestWillBeSent'))
     WHERE e.env=? AND e.seq>? ORDER BY e.seq")?;
     let iter = stmt.query_map(params![id, a["after"].as_i64().unwrap_or(0)], |r| {
         r.get::<_, String>(0)

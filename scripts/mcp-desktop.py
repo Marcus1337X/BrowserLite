@@ -1,4 +1,5 @@
 """MCP stdio checks on a disposable desktop, never on the user's clipboard."""
+import sqlite3
 import hashlib
 import base64
 import time
@@ -29,7 +30,7 @@ def call(name, **args):
     if result.get("isError"):
         raise RuntimeError(raw[:180])
     try:
-        return json.loads(raw)
+        return json.JSONDecoder().raw_decode(raw.lstrip())[0]
     except ValueError:
         return raw
 
@@ -111,13 +112,65 @@ def network():
     app("record_stop")
 
 
+def confirmation():
+    for name,expected in [("deny","Run"),("confirm","Done")]:
+        parked = web("click",selector="#go")["data"]
+        token = parked["confirmation_id"]
+        try:
+            web(name,id="wrong-token")
+        except RuntimeError as error:
+            check("reject stale "+name, "mismatch" in str(error).lower() and "environments" not in str(error))
+        else:
+            check("reject stale "+name,False)
+        web(name,id=token)
+        check(name,js("document.querySelector('#go').textContent")==expected)
+
+
+def react():
+    assert js("typeof window.__REACT_DEVTOOLS_GLOBAL_HOOK__")=="object"
+    for lib in ("react","react-dom"):
+        assert js("""new Promise(resolve=>{
+            const s=document.createElement('script');
+            s.onload=()=>resolve(true);s.onerror=()=>resolve(false);
+            s.src='/LIB.js';document.head.appendChild(s)
+        })""".replace("LIB",lib))
+    js("""window.labRoot=ReactDOM.createRoot(document.body.appendChild(document.createElement('div')));
+          window.Probe=function Probe({n}){return React.createElement('p',null,'lab '+n)};
+          labRoot.render(React.createElement(Probe,{n:1}));true""")
+    web("wait_for_text",text="lab 1",waitTimeoutMs=3000)
+    data = web("react_tree",json=True)["data"]
+    node = next(n for n in data["nodes"] if n["name"]=="Probe")
+    check("react_tree",node["id"]>=0)
+    check("react_inspect","Probe" in str(web("react_inspect",id=node["id"],json=True)))
+    web("react_suspense",json=True)
+    web("react_renders",action="start",json=True)
+    js("labRoot.render(React.createElement(Probe,{n:2}));true")
+    web("wait_for_text",text="lab 2",waitTimeoutMs=3000)
+    stats = web("react_renders",action="stop",json=True)["data"]
+    check("react_renders",stats["totalRenders"]>0)
+
+
+def removal():
+    call("browserlite",action="delete",id=ident)
+    data = exe.parent/"data"
+    with sqlite3.connect((data/"browser.db").as_uri()+"?mode=ro",uri=True) as db:
+        for table in ("flows","bodies","recording","events","log","tasks","debugging","exit_info"):
+            key = "id" if table=="log" else "env"
+            check("remove "+table,not db.execute(f"SELECT 1 FROM {table} WHERE {key}=?",(ident,)).fetchone())
+    check("released session",not list((data/"sessions").glob(str(ident)+".*")))
+    check("removed profile",not (data/"profiles"/str(ident)).exists())
+
+
 with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     server.observed = {}
+    server.libraries = {"/"+lib+".js":(exe.parent/"node_modules"/lib/"umd"/(lib+".production.min.js")).read_bytes()
+                        for lib in ("react","react-dom")}
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
     with subprocess.Popen([exe,"--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           encoding="utf8", cwd=exe.parent,
-                          env=dict(os.environ,BROWSERLITE_TEST_PORT=str(server.server_port))) as proc:
+                          env=dict(os.environ,BROWSERLITE_TEST_PORT=str(server.server_port),
+                                   AGENT_BROWSER_CONFIRM_ACTIONS="click")) as proc:
         try:
             ident = call("browserlite",action="create")["id"]
             call("browserlite",action="record_start",id=ident)
@@ -128,7 +181,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
             probe("clipboard_read",lambda v: "lab-write" in str(v))
             web("fill",selector="#name",text="lab-copy")
             js("document.querySelector('#name').select()")
-            # The native copy and paste keys need no JS clipboard read permission.
+            # Verify the selected text through paste, independently of read permission.
             probe("clipboard_copy",lambda v: True)
             web("fill",selector="#name",text="")
             probe("clipboard_paste",lambda v: js("document.querySelector('#name').value")=="lab-copy")
@@ -138,7 +191,17 @@ with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
                   path=str(target),waitTimeoutMs=4500)
             target = exe.parent/"direct.txt"
             probe("download",lambda v: target.read_bytes()==b"lab-download",selector="#save",path=str(target))
+            for test in (confirmation,react):
+                try:
+                    test()
+                except Exception as exc:
+                    print("FAIL",test.__name__,str(exc)[:180])
+                    failures.append(test.__name__)
             web("close")
+            web("open",url=base+"/")
+            check("clipboard reset", "lab-copy" not in str(web("clipboard_read")))
+            web("close")
+            removal()
         finally:
             proc.stdin.close()
             proc.wait(timeout=15)

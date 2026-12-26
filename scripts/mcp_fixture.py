@@ -58,7 +58,9 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path
-        if p == "/":
+        if p in getattr(self.server, "libraries", {}):
+            self.send(self.server.libraries[p],"application/javascript")
+        elif p == "/":
             self.send(PAGE, "text/html;charset=utf-8")
         elif p == "/exit-test":
             self.send(b'{"ip":"192.0.2.5","country_code":"DE","timezone":"Europe/Berlin"}',"application/json")

@@ -473,7 +473,9 @@ pub fn gui() -> Result<()> {
         } else {
             "剪贴板正忙，请重试".to_owned()
         };
-        toast(&weak.unwrap(), &message);
+        let w = weak.unwrap();
+        toast(&w, &message);
+        w.set_toast_error(!ok);
     });
     let weak = ui.as_weak();
     ui.on_new_seed(move || {

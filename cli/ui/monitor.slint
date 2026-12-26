@@ -507,7 +507,8 @@ export component Monitor inherits Window {
     if root.toast != "" && !root.creating: Rectangle {
         width: min(root.width - 30px,toast-text.preferred-width + 76px); height: 48px; background: #242c39f5; border-radius: 11px;
         HorizontalLayout { alignment: center; spacing: 10px;
-            Label { text: root.toast-error ? "!" : "✓"; font-size: 20px; color: root.toast-error ? #ffcf8a : #8beeaf; }
+            if !root.toast-error: Icon { source: @image-url("art/check-circle.svg"); }
+            if root.toast-error: Label { text: "!"; font-size: 20px; color: #ffcf8a; }
             toast-text := Label { text: root.toast; font-size: 15px; color: white; }
         }
     }

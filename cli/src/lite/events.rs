@@ -156,6 +156,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
             }
             c.execute("DELETE FROM bodies WHERE env=?", [id])?;
             c.execute("DELETE FROM events WHERE env=?", [id])?;
+            c.execute("DELETE FROM recording_changes WHERE env=?", [id])?;
             return Ok(json!({"removed":files.len()}));
         }
         "body_export" => {

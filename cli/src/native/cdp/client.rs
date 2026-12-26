@@ -1337,8 +1337,14 @@ impl CdpClient {
         let params = if method == "Network.enable" && std::env::var_os("BROWSERLITE_ENV").is_some() {
             let mut options = params.unwrap_or_else(|| serde_json::json!({}));
             if let Some(fields) = options.as_object_mut() {
-                fields.entry("maxResourceBufferSize").or_insert(10_000_000.into());
-                fields.entry("maxTotalBufferSize").or_insert(100_000_000.into());
+                // Binary payloads expand by 4/3 in the inspector's base64
+                // representation. HAR can also re-enable Network mid-session.
+                for (key, minimum) in [("maxResourceBufferSize", 16 * 1024 * 1024_u64),
+                                       ("maxTotalBufferSize", 128 * 1024 * 1024_u64)] {
+                    if fields.get(key).and_then(Value::as_u64).unwrap_or(0) < minimum {
+                        fields.insert(key.to_string(), minimum.into());
+                    }
+                }
             }
             Some(options)
         } else {

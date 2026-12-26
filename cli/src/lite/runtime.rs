@@ -77,13 +77,13 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         opts.push(("BROWSERLITE_CAPTURE".into(), id.to_string()));
     }
     if let Some(p) = cfg["proxy"].as_str() {
-        if let Ok(address)=proxy::Address::parse(p) {
-            opts.push(("AGENT_BROWSER_PROXY".into(),address.server()?));
-            if !address.user.is_empty(){
-                opts.push(("AGENT_BROWSER_PROXY_USERNAME".into(),address.user));
-                opts.push(("AGENT_BROWSER_PROXY_PASSWORD".into(),address.password));
+        if let Ok(address) = proxy::Address::parse(p) {
+            opts.push(("AGENT_BROWSER_PROXY".into(), address.server()?));
+            if !address.user.is_empty() {
+                opts.push(("AGENT_BROWSER_PROXY_USERNAME".into(), address.user));
+                opts.push(("AGENT_BROWSER_PROXY_PASSWORD".into(), address.password));
             }
-        }else{
+        } else {
             opts.push(("AGENT_BROWSER_PROXY".into(), p.into()));
         }
     }
@@ -333,7 +333,13 @@ pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, S
     execute(p, &call).unwrap_or_else(|e| response(json!({"error":e.to_string()}), true))
 }
 pub fn identify_client(name: &str) -> Result<()> {
-    db(&root())?.execute("INSERT OR REPLACE INTO client_names VALUES(?,?)", params![std::process::id(),name.chars().take(100).collect::<String>()])?;
+    db(&root())?.execute(
+        "INSERT OR REPLACE INTO client_names VALUES(?,?)",
+        params![
+            std::process::id(),
+            name.chars().take(100).collect::<String>()
+        ],
+    )?;
     Ok(())
 }
 pub fn mark_connected() -> Result<()> {
@@ -384,7 +390,7 @@ pub fn shutdown() {
 pub fn status() -> Result<Value> {
     monitor_status(None)
 }
-pub fn monitor_status(selected:Option<i64>) -> Result<Value> {
+pub fn monitor_status(selected: Option<i64>) -> Result<Value> {
     let c = db(&root())?;
     let mut v = list(&c)?;
     let mut clients = rows(
@@ -394,16 +400,19 @@ pub fn monitor_status(selected:Option<i64>) -> Result<Value> {
     clients
         .retain(|v| crate::connection::is_pid_alive(v["pid"].as_u64().unwrap_or_default() as u32));
     v["clients"] = json!(clients);
-    if let Some(id)=selected {
+    if let Some(id) = selected {
         let sql=format!("SELECT json_object('at',datetime(at,'localtime'),'tool',tool,'bad',coalesce(json_extract(result,'$.isError'),0) OR json_extract(result,'$.error') IS NOT NULL) FROM log WHERE id={id} ORDER BY seq DESC LIMIT 200");
-        v["log"]=json!(rows(&c,&sql)?);
+        v["log"] = json!(rows(&c, &sql)?);
         for e in v["environments"].as_array_mut().unwrap() {
-            if e["owner"].as_u64().is_some_and(|pid| !crate::connection::is_pid_alive(pid as u32)) {
-                e["owner"]=Value::Null;
-                e["pendingRestart"]=json!(0);
+            if e["owner"]
+                .as_u64()
+                .is_some_and(|pid| !crate::connection::is_pid_alive(pid as u32))
+            {
+                e["owner"] = Value::Null;
+                e["pendingRestart"] = json!(0);
             }
         }
-        return Ok(v)
+        return Ok(v);
     }
     let mut recent = c.prepare(
         "SELECT id,max(at) FROM log WHERE id IS NOT NULL AND tool!='browserlite' GROUP BY id",

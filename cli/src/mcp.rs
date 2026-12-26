@@ -727,12 +727,12 @@ fn handle_request(
     match method {
         "initialize" => {
             if crate::lite::enabled() {
-                if let Some(name)=params.and_then(|p|p["clientInfo"]["name"].as_str()) {
-                    let _=crate::lite::identify_client(name);
+                if let Some(name) = params.and_then(|p| p["clientInfo"]["name"].as_str()) {
+                    let _ = crate::lite::identify_client(name);
                 }
             }
             Ok(initialize_result(params, config))
-        },
+        }
         "ping" => Ok(json!({})),
         "tools/list" => list_tools(params, config),
         "tools/call" if crate::lite::enabled() => {

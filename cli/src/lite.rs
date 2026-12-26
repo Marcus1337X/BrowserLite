@@ -71,7 +71,10 @@ fn number() -> u32 {
     u32::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..4].try_into().unwrap())
 }
 fn register(c: &Connection, cfg: &Value, requested: Option<i64>) -> Result<i64> {
-    if c.query_row("SELECT count(*) FROM env WHERE cfg IS NOT NULL", [], |r| r.get::<_, usize>(0))? >= 10 {
+    if c.query_row("SELECT count(*) FROM env WHERE cfg IS NOT NULL", [], |r| {
+        r.get::<_, usize>(0)
+    })? >= 10
+    {
         return Err("最多 10 个环境".into());
     }
     if c.query_row("SELECT count(*) FROM env", [], |r| r.get::<_, usize>(0))? >= 900000 {
@@ -80,7 +83,9 @@ fn register(c: &Connection, cfg: &Value, requested: Option<i64>) -> Result<i64> 
     loop {
         let id = requested.unwrap_or_else(|| i64::from(100000 + number() % 900000));
         if c.execute("INSERT OR IGNORE INTO env(id,cfg,selected) VALUES(?1,?2,NOT EXISTS(SELECT 1 FROM env WHERE selected=1))",params![id,cfg.to_string()])?==1{return Ok(id)}
-        if requested.is_some(){return Err("编号已占用，请重新添加".into())}
+        if requested.is_some() {
+            return Err("编号已占用，请重新添加".into());
+        }
     }
 }
 fn kernel(c: &Connection, dir: &Path, a: &Value, remove: bool) -> Result<Value> {
@@ -173,7 +178,7 @@ fn clear_observations(c: &Connection, id: i64) -> Result<()> {
 fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     manage_with_id(c, dir, a, None)
 }
-fn manage_with_id(c:&Connection, dir:&Path, a:&Value, requested: Option<i64>) -> Result<Value> {
+fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
     match op {
         "list" => return list(c),

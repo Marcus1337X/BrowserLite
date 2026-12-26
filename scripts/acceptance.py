@@ -282,6 +282,11 @@ def browser():
                        "tools_profiles","session_id","session","session_list","inspect",
                        "remove_init_script","get_cdp_url"):
             assert "agent_browser_"+suffix not in names
+        assert {"agent_browser_"+suffix for suffix in (
+            "navigation","page_info","element","checkbox","key_event","keyboard_input",
+            "mouse_button","react_renders","page_logs","get_attr","dialog_accept",
+            "dialog_dismiss","network_har_start","network_har_stop")} <= names
+        assert not {"agent_browser_get_text","agent_browser_get_title","agent_browser_back"} & names
         print("BrowserLite MCP tool count",len(names))
     check("MCP tool scope and pagination",tool_surface)
 
@@ -454,6 +459,8 @@ def browser():
         web("wait_for_selector",selector="#dynamic")
         web("fill",selector="#dynamic",text="你好 BrowserLite")
         assert js("document.querySelector('#dynamic').value")=="你好 BrowserLite"
+        assert "你好 BrowserLite" in str(web("element",action="value",selector="#dynamic"))
+        assert "你好 BrowserLite" in str(web("get_value",selector="#dynamic"))
         step=[x for x in app("log") if x["tool"]=="agent_browser_fill"][-1]
         app("flow_save",steps=[step["seq"]],name="form")
         js("document.querySelector('#dynamic').value=''")
@@ -609,6 +616,8 @@ def browser():
         eventually(lambda:js("!localStorage.getItem('fixture') && !document.cookie.includes('fixture=')"))
         previous=js("[innerWidth,innerHeight]")
         for name,args in [
+            ("agent_browser_navigation",{}),
+            ("agent_browser_checkbox",dict(action="toggle",selector="body")),
             ("agent_browser_state_list",{}),
             ("agent_browser_get_cdp_url",{}),
             ("agent_browser_open",dict(restore="shared")),

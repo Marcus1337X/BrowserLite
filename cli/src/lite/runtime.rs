@@ -284,6 +284,8 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     Ok(result)
 }
 fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
+    let expanded = crate::mcp::expand_lite_call(p)?;
+    let p = expanded.as_ref().unwrap_or(p);
     static READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     if READY.get().is_none() {
         bundle::prepare()?;

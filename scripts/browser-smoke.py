@@ -49,6 +49,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
         ("browserlite", dict(action="status")),
         ("browserlite", dict(action="network_refresh")),
         ("browserlite", dict(action="fingerprint_refresh")),
+        ("agent_browser_element", dict(action="text", selector="body")),
+        ("agent_browser_get_text", dict(selector="body")),
+        ("agent_browser_navigation", dict(action="invalid")),
         ("agent_browser_close", {}),
         ("browserlite", dict(action="proxy_parse", config={"proxy":"localhost:3128"})),
         ("browserlite", dict(action="proxy_test", config={"proxy":url})),
@@ -66,7 +69,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     assert len(replies) == len(commands), result.stderr
     for i, reply in enumerate(replies, 1):
         assert reply["id"] == i and "result" in reply, reply
-        assert bool(reply["result"].get("isError")) == (i == 2), reply
+        assert bool(reply["result"].get("isError")) == (i in (2, 14)), reply
     def selected(state):
         return next(e["config"] for e in state["environments"] if e["default"])
     initial = selected(json.loads(replies[0]["result"]["content"][0]["text"]))
@@ -78,11 +81,12 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     assert all(payload(8)[k] for k in ("cpu", "memory", "disk"))
     assert payload(9)["network"]["ip"] == "203.0.113.42"
     assert payload(10)["network"]["observed"]["cores"] > 0
-    assert payload(12)["protocol"] == "socks5"
-    assert payload(13)["ip"] == "203.0.113.42"
-    assert payload(14)["network"]["observed"]["cores"] > 0
-    updated = selected(payload(16))
-    assert updated["seed"] != initial["seed"] and selected(payload(15)["state"]) == updated
+    assert all("Ready" in str(replies[i]["result"]) for i in (11, 12))
+    assert payload(15)["protocol"] == "socks5"
+    assert payload(16)["ip"] == "203.0.113.42"
+    assert payload(17)["network"]["observed"]["cores"] > 0
+    updated = selected(payload(19))
+    assert updated["seed"] != initial["seed"] and selected(payload(18)["state"]) == updated
     print("MCP status, network, fingerprint, proxy and seed operations passed")
     pixel = payload(7)["result"]["value"]
     verify_pixel(pixel)

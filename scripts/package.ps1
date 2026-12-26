@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $stage=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "浏览器 测试-$env:GITHUB_RUN_ID")
-Copy-Item target/x86_64-pc-windows-msvc/release/BrowserLite.exe,README.md,LICENSE,NOTICE.md,mcp.json -Destination $stage
+Copy-Item target/x86_64-pc-windows-msvc/release/BrowserLite.exe,README.md,MCP-Tools.md,LICENSE,NOTICE.md,mcp.json -Destination $stage
 $exe=Join-Path $stage BrowserLite.exe
 $archive=Join-Path $env:RUNNER_TEMP 'chromium.zip'
 Invoke-WebRequest 'https://github.com/xiaozhou26/Chromix/releases/download/v159.0.8154.58/chromix-win-x64.zip' -OutFile $archive

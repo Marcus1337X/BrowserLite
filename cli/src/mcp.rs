@@ -8,6 +8,9 @@
 //! Owned Windows Chrome uses the same private headless desktop and Job Object
 //! lifetime through MCP; headed and external-connection semantics are unchanged.
 
+mod lite_groups;
+pub(crate) use lite_groups::expand as expand_lite_call;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
@@ -871,21 +874,7 @@ pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static s
 fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, ProtocolError> {
     let mut tools = tools_for_config(config);
     if crate::lite::enabled() {
-        tools.retain(|tool| tool["name"].as_str().is_some_and(lite_tool_allowed));
-        for tool in &mut tools {
-            if tool["name"] == TOOL_OPEN {
-                tool["description"] = json!("Open a URL in the selected BrowserLite environment.");
-            } else if tool["name"] == TOOL_BATCH {
-                tool["description"] = json!("Run a sequence of supported browser commands.");
-            } else if tool["name"] == TOOL_SESSION_INFO {
-                tool["description"] = json!("Show environment session and launch diagnostics.");
-            }
-            if let Some(props) = tool["inputSchema"]["properties"].as_object_mut() {
-                for key in LITE_DISABLED_ARGS {
-                    props.remove(*key);
-                }
-            }
-        }
+        lite_groups::prepare(&mut tools);
         tools.insert(0, crate::lite::debug::schema());
         tools.insert(0, crate::lite::schema());
     }
@@ -1002,7 +991,9 @@ fn tool_profile_summaries() -> Vec<Value> {
     .map(|profile| {
         let lite = crate::lite::enabled();
         let tool_count = if lite && *profile == ToolProfile::All {
-            tools().iter().filter(|t| t["name"].as_str().is_some_and(lite_tool_allowed)).count() + 2
+            let mut visible = tools();
+            lite_groups::prepare(&mut visible);
+            visible.len() + 2
         } else if lite {
             profile.tools().iter().filter(|n| lite_tool_allowed(n)).count()
         } else if *profile == ToolProfile::All {

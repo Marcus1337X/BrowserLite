@@ -14,7 +14,7 @@ fn release(c: &Connection, id: i64) -> Result<()> {
     )?;
     Ok(())
 }
-pub(super) fn launch_flags(v:&str,cfg:&Value)->Result<Vec<String>>{
+pub(super) fn launch_flags(v: &str, cfg: &Value) -> Result<Vec<String>> {
     let mut flags = vec![];
     if v == bundle::VERSION && cfg["mode"] == "default" {
         flags.push("--fingerprint=off".to_string());
@@ -52,7 +52,7 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
     if !exe.exists() {
         return Err("missing kernel".into());
     }
-    let flags = launch_flags(v,cfg)?;
+    let flags = launch_flags(v, cfg)?;
     let mut opts = vec![
         ("BROWSERLITE_KERNEL".into(), v.to_owned()),
         ("BROWSERLITE_OWNER".into(), std::process::id().to_string()),

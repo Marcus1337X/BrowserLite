@@ -306,8 +306,8 @@ fn store(mut a: Value) -> Result<()> {
     let mut slot = None;
     let report = if create {
         a["config"]["mode"] = json!("random");
-        slot=Some(provision::Slot::reserve(&mut c,id)?);
-        Some(provision::collect(&c,&a["config"])?)
+        slot = Some(provision::Slot::reserve(&mut c, id)?);
+        Some(provision::collect(&c, &a["config"])?)
     } else {
         proxy::preflight(&a)?
     };
@@ -560,7 +560,7 @@ pub fn gui() -> Result<()> {
         match request(&w) {
             Ok(a) => {
                 if tx.send(Task::Save(a)).is_ok() {
-                    if w.get_dialog()==1 && w.get_menu_index()<0 {
+                    if w.get_dialog() == 1 && w.get_menu_index() < 0 {
                         w.set_notice("正在采集指纹…".into());
                     } else if w.get_dialog() == 2 {
                         w.set_notice("正在检测出口 IP…".into());

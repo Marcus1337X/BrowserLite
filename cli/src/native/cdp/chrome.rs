@@ -539,9 +539,15 @@ impl LaunchOptions {
                     // Native GUI collection uses the same bundled binary without
                     // installing daemon-specific environment variables in the UI.
                     let managed = (std::env::var_os("BROWSERLITE_ENV").is_some()
-                        && std::env::var("BROWSERLITE_KERNEL").as_deref() == Ok(crate::lite::bundle::VERSION))
-                        || dir.starts_with(crate::lite::root().join("kernels").join(crate::lite::bundle::VERSION));
-                    managed && dir.join("vk_swiftshader.dll").is_file()
+                        && std::env::var("BROWSERLITE_KERNEL").as_deref()
+                            == Ok(crate::lite::bundle::VERSION))
+                        || dir.starts_with(
+                            crate::lite::root()
+                                .join("kernels")
+                                .join(crate::lite::bundle::VERSION),
+                        );
+                    managed
+                        && dir.join("vk_swiftshader.dll").is_file()
                         && dir.join("vk_swiftshader_icd.json").is_file()
                 })
     }

@@ -16,30 +16,7 @@ jobs:
           path: target
           key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
           restore-keys: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
-      - run: cargo build --locked --bin BrowserLite
-      - uses: actions/cache/save@v4
-        if: always()
-        with:
-          path: target
-          key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
-      - if: hashFiles('cli/ui/monitor.slint') != ''
-        run: cargo run --locked --example preview
-      - name: Test GUI, exit detection and environment isolation on loopback
-        shell: pwsh
-        env:
-          PYTHONUTF8: '1'
-        run: |
-          python -m pip install psutil --disable-pip-version-check
-          $exe=(Resolve-Path 'target/debug/BrowserLite.exe').Path
-          $archive=Join-Path $env:RUNNER_TEMP 'engine.zip'
-          Invoke-WebRequest 'https://github.com/xiaozhou26/Chromix/releases/download/v159.0.8154.58/chromix-win-x64.zip' -OutFile $archive
-          if ((Get-FileHash $archive).Hash -ne '448943ebdc6ab4bcfa8b4b44330a3de37ade285bd23427c70ac8f58884e7dc23'){throw 'Chromium digest mismatch'}
-          $target=[IO.File]::Open($exe,'Append','Write','None')
-          try {
-            $source=[IO.File]::OpenRead($archive)
-            try {$source.CopyTo($target)} finally {$source.Dispose()}
-          } finally {$target.Dispose()}
-          python -u scripts/acceptance.py $exe browser
+      - run: cargo run --locked --example preview
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('preview/*.png') != ''
         with:

@@ -244,6 +244,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
         finally:
             proc.stdin.close()
             proc.wait(timeout=15)
+            if full and os.environ.get("MCP_ROUND_FILE") and "catalog" in globals():
+                Path(os.environ["MCP_ROUND_FILE"]).write_text(json.dumps({
+                    "tools":sorted(catalog), "passed":sorted(passed), "actions":sorted(actions),
+                    "failures":failures
+                }),encoding="utf8")
     server.shutdown()
 if failures:
     raise SystemExit("Failed checks: "+", ".join(failures))

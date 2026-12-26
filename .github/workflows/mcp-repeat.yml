@@ -1,0 +1,58 @@
+name: MCP 100-round reliability
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Windows x64 build run ID
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  exercise:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build }}
+          name: BrowserLite-windows-x64
+          path: dist
+      - shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $p='dist/BrowserLite-windows-x64.zip'
+          if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
+          Expand-Archive $p -DestinationPath 'dist/lab'
+          Get-FileHash dist/lab/BrowserLite.exe | Format-List Hash
+          npm install --prefix dist/lab --no-save --ignore-scripts --no-audit --no-fund react@18.3.1 react-dom@18.3.1
+          if ($LASTEXITCODE) {throw 'React fixture missing'}
+          python -u scripts/mcp_repeat.py ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rounds-${{ matrix.shard }}
+          path: rounds/*.json
+  summary:
+    if: always()
+    needs: exercise
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rounds-*
+          path: rounds
+          merge-multiple: true
+      - run: python3 scripts/mcp_repeat.py summary

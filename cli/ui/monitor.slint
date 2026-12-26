@@ -363,14 +363,14 @@ export component Monitor inherits Window {
             y: root.top; height: root.height - root.top - root.bar;
             VerticalLayout {
                 Rectangle {
-                    height: root.bar; background: #eff1f5;
+                    height: root.bar; background: #f1f1f1;
                     HorizontalLayout {
                         padding-left: 30px; padding-right: 30px; padding-top: 9px; padding-bottom: 9px; spacing: 16px;
-                        Label { text: "软件本体所在路径"; font-size: 15px; font-weight: 600; color: #525865; }
+                        Label { text: "软件本体所在路径"; font-size: 15px; font-weight: 600; color: #585858; }
                         Rectangle {
                             horizontal-stretch: 1;
-                            TextInput { text <=> root.path; single-line: true; font-size: 15px; vertical-alignment: center; edited => {root.update-path(self.text);} }
-                            Rule { y: parent.height - 1px; background: #b6bbc5; }
+                            TextInput { text <=> root.path; color: #353535; single-line: true; font-size: 15px; vertical-alignment: center; edited => {root.update-path(self.text);} }
+                            Rule { y: parent.height - 1px; background: #bbbbbb; }
                         }
                     }
                     Rule { y: parent.height - 1px;}

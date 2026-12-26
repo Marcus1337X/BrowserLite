@@ -38,7 +38,7 @@ def setup(call, ident):
     app("settings", config={"maxSessions": 1})
     app("edit", id=other, config={"name": "secondary"})
     app("regenerate", id=other)
-    assert app("proxy_parse", config={"proxy": "http://127.0.0.1:8080"})["port"] == 8080
+    assert app("proxy_parse", config={"proxy": "http://127.0.0.1:8080"})["port"] == "8080"
     app("proxy_test", config={"proxy": None})
     app("task_start", name="suite")
     return other

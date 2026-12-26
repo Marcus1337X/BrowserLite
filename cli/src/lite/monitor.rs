@@ -327,14 +327,8 @@ fn store(mut a: Value) -> Result<()> {
             }
         }
     }
-    let changed = a["config"].get("proxy").is_some()
-        || !tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM exit_info WHERE env=?)",
-            [id],
-            |r| r.get::<_, bool>(0),
-        )?;
     manage_with_id(&tx, &root(), &a, create.then_some(id))?;
-    if let Some(report) = report.filter(|_| changed) {
+    if let Some(report) = report {
         proxy::save_report(&tx, id, &report)?;
     }
     tx.execute(
@@ -378,6 +372,22 @@ fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
             .with_cpu()
             .with_exe(UpdateKind::OnlyIfNotSet),
     );
+    // Older MCP processes may have connected before handshake names were stored.
+    for client in s["clients"].as_array_mut().into_iter().flatten() {
+        if !string(&client["name"]).is_empty() {
+            continue;
+        }
+        let mut pid = client["pid"].as_u64().map(|n| sysinfo::Pid::from_u32(n as u32));
+        for _ in 0..4 {
+            let Some(proc) = pid.and_then(|p| sys.process(p)) else { break };
+            let name = proc.name().to_string_lossy().to_lowercase();
+            if ["codex", "claude", "antigravity", "agy"].iter().any(|key| name.starts_with(*key)) {
+                client["name"] = json!(name);
+                break;
+            }
+            pid = proc.parent();
+        }
+    }
     let mut cpu = 0.;
     let mut bytes = 0;
 
@@ -536,7 +546,7 @@ pub fn gui() -> Result<()> {
         match request(&w) {
             Ok(a) => {
                 if tx.send(Task::Save(a)).is_ok() {
-                    if w.get_dialog() == 2 {
+                    if w.get_dialog() == 2 || w.get_menu_index() < 0 {
                         w.set_notice("正在检测出口 IP…".into());
                     }
                     w.set_saving(true);
@@ -658,7 +668,7 @@ pub fn gui() -> Result<()> {
                 let n = string(&client["name"]).to_lowercase();
                 active[0] |= n.contains("codex");
                 active[1] |= n.contains("claude");
-                active[2] |= n.contains("antigravity") || n == "agy";
+                active[2] |= n.contains("antigravity") || n == "agy" || n == "agy.exe";
             }
             *states.borrow_mut() = active;
             commands(&w, &w.get_path(), &active);

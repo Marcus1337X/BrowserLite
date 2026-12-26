@@ -64,13 +64,14 @@ class Fixture(BaseHTTPRequestHandler):
     good = True
 
     def do_GET(self):
-        # A direct request to this host must never succeed during proxy verification.
-        if self.path != f"http://127.0.0.1:{self.server.server_port}/exit-test":
+        direct = self.path == "/exit-test"
+        if not direct and self.path != f"http://127.0.0.1:{self.server.server_port}/exit-test":
             return self.send_error(403)
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(json.dumps(dict(ip="203.0.113.42" if self.good else "invalid",
-                                         timezone="Asia/Tokyo", country_code="JP")).encode())
+        report = dict(ip="198.51.100.10", timezone="Europe/Berlin", country_code="DE") if direct else dict(
+            ip="203.0.113.42" if self.good else "invalid", timezone="Asia/Tokyo", country_code="JP")
+        self.wfile.write(json.dumps(report).encode())
 
 
 def call(action, **args):
@@ -112,6 +113,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         print("Right-click edit, seed refresh and stable ID passed")
         with subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               encoding="utf8") as mcp:
+            direct = json.loads(call("network_test", id=ident)["content"][0]["text"])["network"]
+            assert direct["ip"] == "198.51.100.10" and direct["region"] == "DE"
             proxy = f"http://127.0.0.1:{server.server_port}"
             result = call("edit", id=ident, config={"proxy": proxy})
             assert not result.get("isError"), result
@@ -125,6 +128,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             assert report["ip"] == "203.0.113.42" and report["language"] == "ja-JP"
             assert report["timezone"] == "Asia/Tokyo" and report["region"] == "JP"
             print("Verified proxy exit and rollback on invalid IP or unavailable proxy")
+            assert not call("edit", id=ident, config={"proxy": None}).get("isError")
+            restored = json.loads(call("network_test", id=ident)["content"][0]["text"])["network"]
+            assert restored["region"] == "DE" and restored["ip"] == direct["ip"]
+            print("Direct exit on creation and after clearing proxy passed")
             mcp.stdin.close()
             mcp.wait(timeout=12)
         click(80, row, True)

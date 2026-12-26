@@ -447,7 +447,6 @@ pub fn attach(client: &Arc<CdpClient>) {
                     if let Some(b) = uploads.get_mut(&key) {
                         verify_upload(&c, id, &session, &key, b);
                     }
-                    }
                 }
                 "Network.responseReceived" => {
                     let Some(client) = weak.upgrade() else { break };

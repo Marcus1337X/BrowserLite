@@ -401,7 +401,7 @@ export component Monitor inherits Window {
                 Metric { glyph: @image-url("art/memory.svg"); caption: "内存"; content: root.memory; }
                 Metric { glyph: @image-url("art/disk.svg"); caption: "磁盘"; content: root.disk; }
             }
-            Rule { y: parent.height - 1px; y: 0; }
+            Rule { y: 0; }
             TouchArea {
                 width: 14px; height: 14px; x: parent.width - self.width; y: parent.height - self.height;
                 mouse-cursor: nwse-resize;
@@ -484,7 +484,7 @@ export component Monitor inherits Window {
                                 HorizontalLayout {
                                     padding-left: 10px; padding-right: 12px; spacing: 8px;
                                     if root.region.code != "": Image { source: root.region.flag; width: 20px; height: 16px; image-fit: contain; }
-                                    Label { text: root.region.code == "" ? "选择环境国家地区" : root.region.label; color: root.region.code == "" ? #83858d : #1b1d24; font-size: 15px; horizontal-stretch: 1; }
+                                    Label { text: root.region.code == "" ? "默认（跟随出口 IP）" : root.region.label; color: root.region.code == "" ? #83858d : #1b1d24; font-size: 15px; horizontal-stretch: 1; }
                                     Label { text: "⌄"; }
                                 }
                                 region-btn := TouchArea { mouse-cursor: pointer; clicked => { root.filter-regions(""); root.dialog = 5; } }
@@ -515,7 +515,7 @@ export component Monitor inherits Window {
                     if root.dialog != 3: Rectangle { horizontal-stretch: 1; }
                     Button { caption: "取消"; disabled: root.saving; fire => {root.dismiss();} }
                     Button { caption: root.dialog == 3 ? "删除" : root.dialog == 1 && root.menu-index < 0 ? "创建" : "保存";
-                        primary: true; danger: root.dialog == 3; disabled: root.saving || (root.dialog == 1 && root.region.code == "");
+                        primary: true; danger: root.dialog == 3; disabled: root.saving;
                         fire => {root.save();} }
                 }
             }

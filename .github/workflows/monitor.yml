@@ -17,6 +17,12 @@ jobs:
           key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
           restore-keys: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
       - run: cargo run --locked --example preview
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        continue-on-error: true
+        with:
+          path: target
+          key: windows-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-ui-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('preview/*.png') != ''
         with:

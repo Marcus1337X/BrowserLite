@@ -14,10 +14,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_path(path.into());
     ui.set_clients(model(["Codex","Claude Code","Antigravity"].iter().enumerate().map(|(i,name)|Client{name:(*name).into(),connected:i==0,command:format!("{} mcp add BrowserLite -- '{path}' --mcp",["codex","claude","agy"][i]).into()}).collect()));
     let groups=[
-        [("操作系统","Windows"),("用户代理","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),("系统平台","Win32")],
-        [("屏幕像素","1920 × 1080"),("可用区域","1920 × 1032"),("像素倍率","1")],
-        [("核心数量","8"),("图形厂商","Google Inc. (NVIDIA)"),("图形渲染","ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)")],
-        [("所在地区","中国"),("系统时区","Asia/Shanghai"),("系统语言","zh-CN")],
+        vec![("操作系统","Windows"),("用户代理","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),("系统平台","Win32")],
+        vec![("屏幕像素","1920 × 1080"),("可用区域","1920 × 1032"),("像素倍率","1")],
+        vec![("核心数量","8"),("运行内存","8 GiB"),("图形厂商","Google Inc. (NVIDIA)"),("图形渲染","ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)")],
+        vec![("所在地区","中国"),("系统时区","Asia/Shanghai"),("系统语言","zh-CN")],
     ].into_iter().enumerate().map(|(i,rows)|Group{kind:i as i32, rows:model(rows.into_iter().map(|(k,v)|Fact{caption:k.into(),content:v.into(),long:v.len()>32}).collect())}).collect();
     ui.set_profiles(model(vec![Profile{key:"121639".into(),label:"环境 01".into(),seed:"216573909".into(),kernel:"159.0.8154.58".into(),groups:model(groups),..Default::default()}]));
     ui.set_logs(model(vec![Entry{time:"09:54:39".into(),tool:"agent_browser_close".into(),bad:false}]));

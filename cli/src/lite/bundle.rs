@@ -79,16 +79,6 @@ pub fn prepare() -> Result<()> {
         tx.execute("DELETE FROM kernels WHERE version=?", [VERSION])?;
         install_kernel(&tx, &dir, VERSION, verified_payload()?)?;
     }
-    if !tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM env WHERE cfg IS NOT NULL)",
-        [],
-        |r| r.get::<_, bool>(0),
-    )? {
-        register(
-            &tx,
-            &json!({"name":"默认环境","kernel":VERSION,"mode":"random","seed":number().max(1)}),
-        )?;
-    }
     tx.execute("UPDATE env SET cfg=json_set(cfg,'$.kernel',?) WHERE cfg IS NOT NULL AND json_extract(cfg,'$.kernel') IS NULL",[VERSION])?;
     tx.execute("UPDATE env SET cfg=json_remove(cfg,'$.language','$.timezone','$.locale') WHERE cfg IS NOT NULL AND (json_type(cfg,'$.language') IS NOT NULL OR json_type(cfg,'$.timezone') IS NOT NULL OR json_type(cfg,'$.locale') IS NOT NULL)",[])?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")?;

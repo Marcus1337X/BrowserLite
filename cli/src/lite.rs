@@ -25,6 +25,7 @@ fn db(dir: &Path) -> Result<Connection> {
  CREATE TABLE IF NOT EXISTS bodies(seq INTEGER PRIMARY KEY,env INTEGER,at TEXT DEFAULT CURRENT_TIMESTAMP,tab TEXT,request TEXT,kind TEXT,url TEXT,meta TEXT,file TEXT NOT NULL,bytes INTEGER DEFAULT 0,sha256 TEXT,complete INTEGER DEFAULT 0,error TEXT DEFAULT 'capture pending or interrupted');
  CREATE INDEX IF NOT EXISTS body_env ON bodies(env,seq);
  CREATE TABLE IF NOT EXISTS exit_info(env INTEGER PRIMARY KEY,report TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS client_names(pid INTEGER PRIMARY KEY,name TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS clients(pid INTEGER PRIMARY KEY,connected TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE IF NOT EXISTS debugging(env INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
@@ -38,9 +39,9 @@ fn db(dir: &Path) -> Result<Connection> {
 }
 
 pub fn schema() -> Value {
-    json!({"name":"browserlite","description":"Manage persistent environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; restart for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log and replay are scoped to the selected environment. Only one environment may run at once. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
+    json!({"name":"browserlite","description":"Manage persistent environments. Create an environment before first use. Up to 10 environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; restart for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log and replay are scoped to the selected environment. Only one environment may run at once. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
  "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","network_test","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
- "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,width,height,scale,proxy"},
+ "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,region(optional ISO country code),kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,width,height,scale,proxy"},
  "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
 }
 fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>> {
@@ -69,13 +70,17 @@ fn select(c: &Connection, a: &Value) -> Result<Option<(i64, Value)>> {
 fn number() -> u32 {
     u32::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..4].try_into().unwrap())
 }
-fn register(c: &Connection, cfg: &Value) -> Result<i64> {
+fn register(c: &Connection, cfg: &Value, requested: Option<i64>) -> Result<i64> {
+    if c.query_row("SELECT count(*) FROM env WHERE cfg IS NOT NULL", [], |r| r.get::<_, usize>(0))? >= 10 {
+        return Err("最多 10 个环境".into());
+    }
     if c.query_row("SELECT count(*) FROM env", [], |r| r.get::<_, usize>(0))? >= 900000 {
         return Err("ID space exhausted".into());
     }
     loop {
-        let id = i64::from(100000 + number() % 900000);
+        let id = requested.unwrap_or_else(|| i64::from(100000 + number() % 900000));
         if c.execute("INSERT OR IGNORE INTO env(id,cfg,selected) VALUES(?1,?2,NOT EXISTS(SELECT 1 FROM env WHERE selected=1))",params![id,cfg.to_string()])?==1{return Ok(id)}
+        if requested.is_some(){return Err("编号已占用，请重新添加".into())}
     }
 }
 fn kernel(c: &Connection, dir: &Path, a: &Value, remove: bool) -> Result<Value> {
@@ -166,6 +171,9 @@ fn clear_observations(c: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
+    manage_with_id(c, dir, a, None)
+}
+fn manage_with_id(c:&Connection, dir:&Path, a:&Value, requested: Option<i64>) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
     match op {
         "list" => return list(c),
@@ -220,6 +228,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             {
                 return Err("close environment first".into());
             }
+            c.execute("UPDATE env SET selected=1 WHERE id=(SELECT min(id) FROM env WHERE cfg IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM env WHERE selected=1)",[])?;
             c.execute("DELETE FROM exit_info WHERE env=?", [id])?;
             let path = dir.join("profiles").join(id.to_string());
             if path.exists() {
@@ -261,14 +270,14 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
                 kernel_path(c, v)?;
             }
             if id == 0 || op == "copy" {
-                id = register(c, &cfg)?
+                id = register(c, &cfg, requested)?
             } else {
                 if op == "regenerate"
                     || a["config"].as_object().is_some_and(|patch| {
                         patch.keys().any(|key| {
                             !matches!(
                                 key.as_str(),
-                                "name" | "notes" | "tags" | "group" | "capture"
+                                "name" | "notes" | "tags" | "group" | "capture" | "region"
                             )
                         })
                     })
@@ -298,6 +307,7 @@ pub mod debug;
 mod events;
 pub mod locale;
 mod monitor;
+mod proxy;
 mod runtime;
 pub use monitor::gui;
 pub use runtime::*;

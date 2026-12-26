@@ -1,201 +1,176 @@
 use super::*;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use std::{cell::RefCell, rc::Rc, sync::mpsc, time::Duration};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::{cell::RefCell,rc::Rc,sync::mpsc,time::Duration};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 slint::include_modules!();
 
-fn field(v: &Value, k: &str, default: &str) -> String {
-    match &v[k] {
-        Value::Null => default.to_owned(),
-        Value::Bool(true) => "是".into(),
-        Value::Bool(false) => "否".into(),
-        Value::String(s) if !s.trim().is_empty() => s.clone(),
-        Value::String(_) => default.to_owned(),
-        x => x.to_string(),
-    }
-}
-fn clock(v: &Value) -> SharedString {
-    v.as_str()
-        .and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok())
-        .map(|t| {
-            t.and_utc()
-                .with_timezone(&chrono::Local)
-                .format("%m-%d %H:%M")
-                .to_string()
-        })
-        .unwrap_or_else(|| "尚未使用".into())
-        .into()
-}
-fn profile(e: &Value) -> Profile {
-    let c = &e["config"];
-    let net = &e["network"];
-    let pending = e["pendingRestart"] == 1;
-    let running = !e["owner"].is_null();
-    let observed = if pending {
-        &Value::Null
-    } else {
-        &net["observed"]
-    };
-    let key = e["id"].to_string();
-    let mut left = Vec::new();
-    let mut right = Vec::new();
-    let mut details = String::new();
-    let mut group = |index: i32, heading: &str, fields: &[(&str, &Value, &str)]| {
-        let mut rows = Vec::new();
-        for &(label, value, unit) in fields {
-            let mut content = match value {
-                Value::Bool(b) => if *b { "是" } else { "否" }.to_string(),
-                Value::Number(n) => n.to_string(),
-                Value::String(s) if !s.trim().is_empty() => s.trim().to_string(),
-                _ => continue,
-            };
-            content.push_str(unit);
-            if rows.is_empty() {
-                details.push_str(&format!("{heading}\n"));
-            }
-            details.push_str(&format!("{label}    {content}\n"));
-            rows.push(Fact {
-                caption: label.into(),
-                content: content.into(),
-            });
-        }
-        if !rows.is_empty() {
-            let side = if index % 2 == 0 {
-                &mut left
-            } else {
-                &mut right
-            };
-            side.push(Group {
-                heading: heading.into(),
-                kind: index,
-                rows: model(rows),
-            });
-        }
-    };
-    group(
-        0,
-        "基础信息",
-        &[
-            ("环境编号", &e["id"], ""),
-            ("指纹种子", &c["seed"], ""),
-            ("内核版本", &c["kernel"], ""),
-        ],
-    );
-    group(
-        1,
-        "系统",
-        &[
-            ("操作系统", &observed["system"], ""),
-            ("User-Agent", &observed["userAgent"], ""),
-            ("平台", &observed["platform"], ""),
-        ],
-    );
-    group(
-        2,
-        "硬件",
-        &[
-            ("CPU 核心数", &observed["cores"], ""),
-            ("设备内存", &observed["memory"], " GiB"),
-        ],
-    );
-    group(
-        3,
-        "显示",
-        &[
-            ("屏幕分辨率", &observed["screen"], ""),
-            ("可用区域", &observed["available"], ""),
-            ("DPR", &observed["scale"], ""),
-        ],
-    );
-    group(
-        4,
-        "GPU",
-        &[
-            ("WebGL Vendor", &observed["vendor"], ""),
-            ("Renderer", &observed["renderer"], ""),
-        ],
-    );
-    group(
-        5,
-        "音频",
-        &[
-            ("采样率", &observed["sampleRate"], " Hz"),
-            ("通道数量", &observed["channels"], ""),
-        ],
-    );
-    group(
-        6,
-        "区域",
-        &[
-            ("时区", &observed["timezone"], ""),
-            ("语言", &observed["language"], ""),
-        ],
-    );
-    if running {
-        group(
-            7,
-            "运行环境",
-            &[
-                ("Headless", &net["headless"], ""),
-                ("启动时间", &net["startedAt"], ""),
-            ],
-        );
-    }
-    Profile {
-        key: key.into(),
-        label: field(c, "name", "未命名").into(),
-        running,
-        primary: e["default"] == 1,
-        pending,
-        left_groups: model(left),
-        right_groups: model(right),
-        details: details.into(),
-    }
-}
-#[test]
-fn monitor_limits_fields_to_available_values() {
-    let mut e = json!({"id":123456,"owner":9,"config":{"seed":123,"kernel":"159","cores":42,"proxy":"hidden"},"network":{"headless":false,"startedAt":"2026-12-25 12:34:56","observed":{"vendor":null,"renderer":"","channels":2,"sampleRate":48000,"memory":8,"scale":1.25,"language":"zh-CN","touch":0,"userAgent":"UA full"}}});
-    let shown = profile(&e);
-    for value in [
-        "Headless    否",
-        "通道数量    2",
-        "采样率    48000 Hz",
-        "DPR    1.25",
-        "User-Agent    UA full",
-        "设备内存    8 GiB",
-        "语言    zh-CN",
-    ] {
-        assert!(shown.details.contains(value));
-    }
-    for missing in ["WebGL", "GPU", "触控", "hidden", "CPU", "未提供", "时区"] {
-        assert!(!shown.details.contains(missing));
-    }
-    e["pendingRestart"] = json!(1);
-    e["owner"] = Value::Null;
-    let hidden = profile(&e);
-    assert!(!hidden.details.contains("运行环境") && !hidden.details.contains("音频"));
-}
 fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
 }
-fn filter(ui: &Monitor, all: &[Profile]) {
-    let selected = ui.get_profiles();
-    let old = slint::Model::row_data(&selected, ui.get_selection() as usize).map(|p| p.key);
-    let needle = ui.get_search().trim().to_lowercase();
-    let list = all
-        .iter()
-        .filter(|p| {
-            needle.is_empty() || p.label.to_lowercase().contains(&needle) || p.key.contains(&needle)
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    let index = list
-        .iter()
-        .position(|p| Some(&p.key) == old.as_ref())
-        .unwrap_or(0);
-    ui.set_selection(0);
-    ui.set_profiles(model(list));
-    ui.set_selection(index as i32);
+fn regions() -> Result<Vec<Region>> {
+    let sprites = image::load_from_memory(include_bytes!("../../ui/art/flags.png"))?;
+    include_str!("../../ui/art/regions.json").lines().map(|line| {
+        let (code,data)=line.trim_matches(['{','}',',']).split_once(':').ok_or("地区数据错误")?;
+        let (label,x,w,h):(String,u32,u32,u32)=serde_json::from_str(data)?;
+        let img=sprites.crop_imm(x,0,w,h).to_rgba8();
+        let pixels=slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(img.as_raw(),w,h);
+        Ok(Region{code:code.trim_matches('"').into(),label:label.into(),flag:slint::Image::from_rgba8(pixels)})
+    }).collect()
+}
+fn string(v:&Value)->String {
+    match v {
+        Value::String(s)=>s.trim().to_owned(),
+        Value::Number(n)=>n.to_string(),
+        _=>String::new(),
+    }
+}
+fn profile(e:&Value, regions:&[Region])->Profile{
+    let cfg=&e["config"];
+    let net=&e["network"];
+    let pending=e["pendingRestart"]==1;
+    let data=if pending {&Value::Null} else {&net["observed"]};
+    let code=cfg["region"].as_str().or_else(||net["region"].as_str()?.split_whitespace().next()).unwrap_or("");
+    let region=regions.iter().find(|r|r.code.eq_ignore_ascii_case(code)).cloned().unwrap_or_default();
+    let mut groups=Vec::new();
+    let mut add=|kind,fields:&[(&str,String)]|{
+        let rows:Vec<Fact>=fields.iter().filter(|(_,v)|!v.is_empty()).map(|(k,v)| Fact{
+            caption:(*k).into(),content:v.as_str().into(),long:v.chars().count()>32
+        }).collect();
+        if !rows.is_empty(){groups.push(Group{kind,rows:model(rows)})}
+    };
+    add(0,&[("操作系统",string(&data["system"])),("用户代理",string(&data["userAgent"])),("系统平台",string(&data["platform"]))]);
+    add(1,&[("屏幕像素",string(&data["screen"])),("可用区域",string(&data["available"])),("像素倍率",string(&data["scale"]))]);
+    add(2,&[("核心数量",string(&data["cores"])),("运行内存",if data["memory"].is_number(){format!("{} GiB",data["memory"])}else{String::new()}),("图形厂商",string(&data["vendor"])),("图形渲染",string(&data["renderer"]))]);
+    add(3,&[("所在地区",region.label.to_string()),("系统时区",string(&data["timezone"])),("系统语言",string(&data["language"]))]);
+    Profile{key:string(&e["id"]).into(),label:cfg["name"].as_str().unwrap_or("未命名").into(),
+        kernel:string(&cfg["kernel"]).into(),seed:string(&cfg["seed"]).into(),region,
+        pending,running:!e["owner"].is_null(),groups:model(groups)}
+}
+fn commands(ui:&Monitor, path:&str, states:&[bool;3]){
+    let path=path.trim().trim_matches('"').replace('/',"\\");
+    let valid=Path::new(&path).is_absolute() && path.to_ascii_lowercase().ends_with(".exe")
+        && !path.contains(['\r','\n','"','<','>','|','?','*','‘','’','“','”']);
+    ui.set_clients(model([
+        ("Codex","codex mcp add BrowserLite --"),
+        ("Claude Code","claude mcp add --scope user --transport stdio BrowserLite --"),
+        ("Antigravity","agy mcp add BrowserLite --")
+    ].into_iter().enumerate().map(|(i,(name,cmd))|Client{
+        name:name.into(),connected:states[i],
+        command:if valid {format!("{cmd} '{}' --mcp",path.replace('\'',"''")).into()}else{SharedString::default()}
+    }).collect()));
+}
+fn toast(ui:&Monitor,message:&str){
+    ui.set_toast(message.into());
+    let weak=ui.as_weak();
+    let msg=message.to_string();
+    slint::Timer::single_shot(Duration::from_millis(1600),move||{
+        if let Some(ui)=weak.upgrade(){if ui.get_toast().as_str()==msg {ui.set_toast("".into())}}
+    });
+}
+fn set_address(ui:&Monitor,p:proxy::Address){
+    ui.set_protocol(match p.protocol.as_str(){"http"=>1,"https"=>2,_=>0});
+    ui.set_host(p.host.into());
+    ui.set_port(p.port.into());
+    ui.set_user(p.user.into());
+    ui.set_password(p.password.into());
+}
+fn address(ui:&Monitor)->Result<proxy::Address>{
+    if !ui.get_raw().trim().is_empty(){return proxy::Address::parse(&ui.get_raw())}
+    let p=proxy::Address{
+        protocol:["socks5","http","https"][ui.get_protocol().clamp(0,2) as usize].to_owned(),
+        host:ui.get_host().trim().to_string(),port:ui.get_port().trim().to_string(),
+        user:ui.get_user().to_string(),password:ui.get_password().to_string(),
+    };
+    p.server()?;
+    Ok(p)
+}
+fn seed()->SharedString{(100000000 + number()%4194967296).to_string().into()}
+fn editor(ui:&Monitor,dialog:i32,index:i32)->Result<()>{
+    ui.set_notice("".into());
+    ui.set_menu_index(index);
+    ui.set_raw("".into());
+    set_address(ui,proxy::Address::default());
+    let c=db(&root())?;
+    if index<0{
+        let id=loop{
+            let id=100000+number()%900000;
+            if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=?)",[id],|r|r.get::<_,bool>(0))?{break id}
+        };
+        let mut n=1;
+        while ui.get_profiles().iter().any(|p| p.label.as_str()==format!("环境 {n:02}")){n+=1}
+        ui.set_name(format!("环境 {n:02}").into());
+        ui.set_target(id.to_string().into());
+        ui.set_seed(seed());
+        ui.set_region(Region::default());
+    }else{
+        let item=ui.get_profiles().row_data(index as usize).filter(|p|p.key==ui.get_target()).ok_or("环境已变更")?;
+        if dialog==3 && item.running{return Err("请先停止运行，再删除此环境".into())}
+        ui.set_name(item.label);
+        ui.set_region(Region::default());
+        let (_,cfg)=select(&c,&json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
+        if cfg["region"].is_string(){ui.set_region(item.region);}
+        ui.set_seed(if item.seed.is_empty(){seed()}else{item.seed});
+        if dialog==2{
+            if let Some(p)=cfg["proxy"].as_str(){
+                match proxy::Address::parse(p){
+                    Ok(p)=>set_address(ui,p),
+                    Err(_)=>{ui.set_raw(p.into());ui.set_notice("请检查原代理格式".into());}
+                }
+            }
+        }
+    }
+    ui.set_dialog(dialog);
+    Ok(())
+}
+fn request(ui:&Monitor)->Result<Value>{
+    let id=ui.get_target().parse::<i64>()?;
+    let mut cfg=json!({});
+    let action=match ui.get_dialog(){
+        1=>{
+            let name=ui.get_name().trim().to_owned();
+            if name.is_empty(){return Err("请填写环境名称".into())}
+            let seed=ui.get_seed().trim().parse::<u32>().ok().filter(|v| *v>0).ok_or("种子范围为 1 至 4294967295")?;
+            let region=ui.get_region().code;
+            
+            cfg=json!({"name":name,"seed":seed,"region":if region.is_empty(){Value::Null}else{json!(region.as_str())}});
+            if ui.get_menu_index()<0{"create"}else{"edit"}
+        }
+        2=>{
+            if [ui.get_host(),ui.get_port(),ui.get_user(),ui.get_password(),ui.get_raw()].iter().all(|s|s.is_empty()){
+                cfg["proxy"]=Value::Null;
+            }else{cfg["proxy"]=json!(address(ui)?.encoded()?);}
+            "edit"
+        }
+        3=>"delete",
+        _=>return Err("操作无效".into()),
+    };
+    Ok(json!({"id":id,"action":action,"config":cfg}))
+}
+fn store(mut a:Value)->Result<()>{
+    let mut c=db(&root())?;
+    let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let id=a["id"].as_i64().ok_or("编号无效")?;
+    let create=a["action"]=="create";
+    if create{a["config"]["mode"]=json!("random");}
+    else{
+        let (_,cfg)=select(&tx,&a)?.ok_or("所选环境已不存在")?;
+        if let Some(patch)=a["config"].as_object_mut(){
+            patch.retain(|k,v|cfg[k]!=*v);
+            if patch.contains_key("seed") && cfg["mode"]=="default"{patch.insert("mode".into(),json!("random"));}
+        }
+        if a["action"]=="delete"{
+            let owner=tx.query_row("SELECT owner FROM env WHERE id=?",[id],|r|r.get::<_,Option<u32>>(0))?;
+            if let Some(pid)=owner{
+                if crate::connection::is_pid_alive(pid){return Err("请先停止运行，再删除此环境".into())}
+                tx.execute("UPDATE env SET owner=NULL,active=NULL WHERE id=?",[id])?;
+            }
+        }
+    }
+    manage_with_id(&tx,&root(),&a,create.then_some(id))?;
+    tx.execute("INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
+        params![id,json!({"action":a["action"],"source":"GUI"}).to_string(),json!({"isError":false}).to_string()])?;
+    tx.commit()?;
+    Ok(())
 }
 fn size(n: u64) -> String {
     let mb = n as f64 / 1048576.;
@@ -217,8 +192,8 @@ fn disk_usage(path: &Path) -> u64 {
         })
         .sum()
 }
-fn snapshot(sys: &mut System, exe: &Path) -> Result<Value> {
-    let mut s = status()?;
+fn snapshot(sys: &mut System, exe: &Path, selected:i64) -> Result<Value> {
+    let mut s = monitor_status(Some(selected))?;
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
@@ -247,82 +222,6 @@ fn snapshot(sys: &mut System, exe: &Path) -> Result<Value> {
     s["cpu"] = json!(format!("{cpu:.1}%"));
     Ok(s)
 }
-fn render(ui: &Monitor, all: &RefCell<Vec<Profile>>, s: Value) {
-    let data = |k: &str| s[k].as_array().map(Vec::as_slice).unwrap_or_default();
-    let mut items = data("environments").iter().map(profile).collect::<Vec<_>>();
-    items.sort_by_key(|p| (!p.primary, !p.running, p.label.to_string()));
-    ui.set_total(items.len() as i32);
-    ui.set_running(items.iter().filter(|p| p.running).count() as i32);
-
-    *all.borrow_mut() = items;
-    filter(ui, &all.borrow());
-    ui.set_connected(data("clients").len() as i32);
-    ui.set_memory(field(&s, "memory", "—").into());
-    ui.set_cpu(field(&s, "cpu", "—").into());
-    ui.set_disk(field(&s, "disk", "—").into());
-    ui.set_clients(model(
-        data("clients")
-            .iter()
-            .map(|p| Entry {
-                label: "MCP 服务进程".into(),
-                info: format!("PID  {}", p["pid"]).into(),
-                value: "已连接".into(),
-                note: clock(&p["connected"]),
-                ..Default::default()
-            })
-            .collect(),
-    ));
-    ui.set_stats(model(
-        data("stats")
-            .iter()
-            .map(|p| Entry {
-                label: field(p, "tool", "").into(),
-                value: format!("{} 次", p["count"]).into(),
-                note: clock(&p["last"]),
-                ..Default::default()
-            })
-            .collect(),
-    ));
-    ui.set_logs(model(
-        data("log")
-            .iter()
-            .map(|p| {
-                let bad = p["result"]["isError"] == true
-                    || p["result"].get("error").is_some_and(|v| !v.is_null());
-                Entry {
-                    label: field(p, "tool", "").into(),
-                    info: format!("ID  {}", field(p, "id", "—")).into(),
-                    value: if bad { "失败" } else { "成功" }.into(),
-                    note: clock(&p["at"]),
-                    bad,
-                    detail: serde_json::to_string_pretty(p).unwrap_or_default().into(),
-                }
-            })
-            .collect(),
-    ));
-    if let Some(id) = s["changed"].as_i64() {
-        let running = data("environments")
-            .iter()
-            .any(|e| e["id"] == id && !e["owner"].is_null());
-        ui.set_toast(
-            format!(
-                "{id} 指纹已更新{}",
-                if running { "，下次启动生效" } else { "" }
-            )
-            .into(),
-        );
-        let hide = ui.as_weak();
-        slint::Timer::single_shot(Duration::from_secs(3), move || {
-            if let Some(w) = hide.upgrade() {
-                w.set_toast("".into())
-            }
-        });
-    }
-    ui.set_ready(true);
-    ui.set_updated(chrono::Local::now().format("%H:%M:%S").to_string().into());
-    ui.set_message("".into());
-}
-
 pub fn gui() -> Result<()> {
     let ui = Monitor::new()?;
     let exe = env::current_exe()?;
@@ -344,148 +243,185 @@ pub fn gui() -> Result<()> {
             let window = w.window();
             let size = window.size().to_logical(window.scale_factor());
             window.set_size(slint::LogicalSize::new(
-                (size.width + x).max(760.),
-                (size.height + y).max(462.),
+                (size.width + x).max(820.),
+                (size.height + y).max(560.),
             ));
         }
     });
     ui.on_close_window(|| {
         let _ = slint::quit_event_loop();
     });
-    let path = exe.to_string_lossy();
-    ui.set_codex(
-        format!(
-            "[mcp_servers.BrowserLite]\ncommand = {}\nargs = [\"--mcp\"]",
-            json!(path)
-        )
-        .into(),
-    );
-    ui.set_claude(
-        serde_json::to_string_pretty(
-            &json!({"mcpServers":{"BrowserLite":{"command":path,"args":["--mcp"]}}}),
-        )?
-        .into(),
-    );
-    let profiles = Rc::new(RefCell::new(Vec::new()));
-    let weak = ui.as_weak();
-    let all = profiles.clone();
-    ui.on_apply_filter(move || {
-        if let Some(w) = weak.upgrade() {
-            filter(&w, &all.borrow())
+
+    let mut choices=regions()?;
+    choices.insert(0,Region{label:"默认（跟随出口 IP）".into(),..Default::default()});
+    let regions=Rc::new(choices);
+    let places=regions.clone();
+    let weak=ui.as_weak();
+    ui.on_filter_regions(move|q|{
+        let w=weak.unwrap();
+        let q=q.trim().to_uppercase();
+        w.set_regions(model(places.iter().filter(|r|r.code.contains(&q)||r.label.contains(&q)).cloned().collect()));
+    });
+    let states=Rc::new(RefCell::new([false;3]));
+    let online=states.clone();
+    ui.set_path(exe.to_string_lossy().as_ref().into());
+    let weak=ui.as_weak();
+    ui.on_update_path(move|path|commands(&weak.unwrap(),&path,&online.borrow()));
+    let weak=ui.as_weak();
+    ui.on_copy(move|s,label|{
+        let ok=arboard::Clipboard::new().and_then(|mut cb|cb.set_text(s.to_string())).is_ok();
+        let message=if ok {format!("已复制{label}")}else{"剪贴板正忙，请重试".to_owned()};
+        toast(&weak.unwrap(),&message);
+    });
+    let weak=ui.as_weak();
+    ui.on_new_seed(move||{
+        let ui=weak.unwrap();
+        loop{let v=seed();if v!=ui.get_seed(){ui.set_seed(v);break}}
+        ui.set_notice("".into());
+    });
+    let weak=ui.as_weak();
+    ui.on_open_editor(move|d,i|{
+        let w=weak.unwrap();
+        if let Err(e)=editor(&w,d,i){w.set_dialog(0);toast(&w,&e.to_string());}
+    });
+    let weak=ui.as_weak();
+    ui.on_parse_proxy(move|s|{
+        let w=weak.unwrap();
+        if s.trim().is_empty(){w.set_notice("".into());return}
+        match proxy::Address::parse(&s){
+            Ok(p)=>{set_address(&w,p);w.set_notice("已解析，可手动调整后保存。".into());}
+            Err(e)=>{set_address(&w,proxy::Address::default());w.set_notice(e.to_string().into());}
         }
     });
-    let weak = ui.as_weak();
-    let toast = slint::Timer::default();
-    ui.on_copy(move |s| {
-        if let Some(w) = weak.upgrade() {
-            let ok = arboard::Clipboard::new()
-                .and_then(|mut cb| cb.set_text(s.to_string()))
-                .is_ok();
-            w.set_toast(
-                if ok {
-                    "已复制"
-                } else {
-                    "剪贴板正忙，请重试"
-                }
-                .into(),
-            );
-            let hide = w.as_weak();
-            toast.start(
-                slint::TimerMode::SingleShot,
-                Duration::from_secs(2),
-                move || {
-                    if let Some(w) = hide.upgrade() {
-                        w.set_toast("".into())
-                    }
-                },
-            );
-        }
-    });
-    let (tx, rx) = mpsc::sync_channel(1);
-    let random_tx = tx.clone();
-    let weak = ui.as_weak();
-    ui.on_regenerate(move |key| {
-        if let Some(w) = weak.upgrade() {
-            if let Ok(id) = key.parse::<i64>() {
-                if random_tx.try_send(Some(id)).is_err() {
-                    w.set_message("刷新中，请稍候".into());
-                }
+    let weak=ui.as_weak();
+    ui.on_test_proxy(move||{
+        let w=weak.unwrap();
+        match address(&w){
+            Err(e)=>w.set_notice(e.to_string().into()),
+            Ok(p)=>{
+                let target=w.get_target().to_string();
+                let weak=w.as_weak();
+                w.set_testing(true);
+                w.set_notice("".into());
+                std::thread::spawn(move||{
+                    let msg=match p.test(){Ok(())=>"连接成功".to_owned(),Err(e)=>e.to_string()};
+                    let _=weak.upgrade_in_event_loop(move|w|{
+                        w.set_testing(false);
+                        if w.get_dialog()==2 && w.get_target().as_str()==target && address(&w).is_ok_and(|a|a.encoded().ok()==p.encoded().ok()){w.set_notice(msg.into());}
+                    });
+                });
             }
         }
     });
-    ui.on_refresh(move || {
-        let _ = tx.try_send(None);
+    enum Task{Select(i64),Save(Value)}
+    let (tx,rx)=mpsc::channel();
+    let choose=tx.clone();
+    let weak=ui.as_weak();
+    ui.on_choose(move|i|{
+        let w=weak.unwrap();
+        w.set_selection(i);
+        w.set_logs(model(vec![]));
+        let id=w.get_profiles().row_data(i as usize).and_then(|p|p.key.parse().ok()).unwrap_or_default();
+        let _=choose.send(Task::Select(id));
     });
-    let weak = ui.as_weak();
-    let (out, updates) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut sys = System::new();
-        let mut disk = String::new();
-        let mut at = std::time::Instant::now();
-        let mut prepared = false;
-        let mut requested = None;
-        loop {
-            let result = (|| -> Result<Value> {
-                if !prepared {
-                    bundle::prepare()?;
-                    prepared = true;
-                }
-                let changed = requested.take();
-                if let Some(id) = changed {
-                    let mut c = db(&root())?;
-                    let tx =
-                        c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let args = json!({"action":"regenerate","id":id});
-                    if select(&tx, &args)?.is_none() {
-                        return Err("所选环境已不存在".into());
+    let weak=ui.as_weak();
+    ui.on_save(move||{
+        let w=weak.unwrap();
+        match request(&w){
+            Ok(a)=>{if tx.send(Task::Save(a)).is_ok(){w.set_saving(true);}}
+            Err(e)=>w.set_notice(e.to_string().into())
+        }
+    });
+    let (out,updates)=mpsc::channel();
+    std::thread::spawn(move||{
+        let mut sys=System::new();
+        let mut disk=String::new();
+        let mut at=std::time::Instant::now();
+        let mut selected=0;
+        let mut prepared=false;
+        let mut task=None;
+        loop{
+            let mut saved=false;
+            let result=(||->Result<Value>{
+                if !prepared{bundle::prepare()?;prepared=true;}
+                match task.take(){
+                    Some(Task::Select(id))=>selected=id,
+                    Some(Task::Save(a))=>{
+                        let id=a["id"].as_i64().unwrap_or_default();
+                        let delete=a["action"]=="delete";
+                        let edit=a["config"]["name"].is_string();
+                        store(a)?;
+                        if delete && selected==id{selected=0}
+                        else if edit{selected=id}
+                        saved=true;
                     }
-                    manage(&tx, &root(), &args)?;
-                    tx.execute(
-                        "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
-                        params![
-                            id,
-                            args.to_string(),
-                            json!({"action":"regenerate","source":"GUI","isError":false})
-                                .to_string()
-                        ],
-                    )?;
-                    tx.commit()?;
+                    None=>{}
                 }
-                let mut s = snapshot(&mut sys, &exe)?;
-                if let Some(id) = changed {
-                    s["changed"] = json!(id);
+                let mut s=snapshot(&mut sys,&exe,selected)?;
+                if disk.is_empty() || at.elapsed().as_secs()>=60{
+                    disk=size(disk_usage(&root()));
+                    at=std::time::Instant::now();
                 }
-                if disk.is_empty() || at.elapsed().as_secs() >= 60 {
-                    disk = size(disk_usage(&root()));
-                    at = std::time::Instant::now();
-                }
-                s["disk"] = json!(disk);
+                s["disk"]=json!(disk);
                 Ok(s)
-            })()
-            .map_err(|e| e.to_string());
-            if out.send(result).is_err() {
-                break;
-            }
-            match rx.recv_timeout(Duration::from_secs(5)) {
-                Ok(id) => requested = id,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            })().map_err(|e|e.to_string());
+            if out.send((result,selected,saved)).is_err(){break}
+            match rx.recv_timeout(Duration::from_secs(4)){
+                Ok(t)=>task=Some(t),
+                Err(mpsc::RecvTimeoutError::Timeout)=>{}
+                Err(_)=>break,
             }
         }
     });
-    let timer = slint::Timer::default();
-    timer.start(
-        slint::TimerMode::Repeated,
-        Duration::from_millis(250),
-        move || {
-            if let (Some(w), Ok(result)) = (weak.upgrade(), updates.try_recv()) {
-                match result {
-                    Ok(s) => render(&w, &profiles, s),
-                    Err(e) => w.set_message(format!("读取失败 · {e}").into()),
-                }
-            }
-        },
-    );
+    let weak=ui.as_weak();
+    let timer=slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated,Duration::from_millis(180),move||{
+        let Ok((result,selected,saved))=updates.try_recv() else{return};
+        let key:SharedString=selected.to_string().into();
+        let w=weak.unwrap();
+        let s=match result{Ok(s)=>s,Err(e)=>{
+            let e=e.as_str();
+            if w.get_saving(){w.set_saving(false);w.set_notice(e.into());}
+            else {toast(&w,e)}
+            return;
+        }};
+        let old=w.get_profiles().row_data(w.get_selection() as usize).map(|p|p.key).unwrap_or_default();
+        let desired=if saved{key.clone()}else{old};
+        let data=|k:&str|s[k].as_array().map(Vec::as_slice).unwrap_or_default();
+        let profiles:Vec<_>=data("environments").iter().map(|e|profile(e,&regions)).collect();
+        let index=profiles.iter().position(|p|p.key==desired).map_or(-1,|i|i as i32);
+        w.set_profiles(model(profiles));
+        w.set_selection(index);
+        if desired==key || index<0{
+            w.set_logs(model(data("log").iter().map(|e|Entry{
+                time:string(&e["at"]).split_whitespace().last().unwrap_or("").into(),
+                tool:string(&e["tool"]).into(),bad:e["bad"]==1
+            }).collect()));
+        }
+        w.set_connected(data("clients").len() as i32);
+        let mut active=[false;3];
+        for client in data("clients"){
+            let n=string(&client["name"]).to_lowercase();
+            active[0]|=n.contains("codex");
+            active[1]|=n.contains("claude");
+            active[2]|=n.contains("antigravity")||n=="agy";
+        }
+        *states.borrow_mut()=active;
+        commands(&w,&w.get_path(),&active);
+        w.set_cpu(string(&s["cpu"]).into());
+        w.set_memory(string(&s["memory"]).into());
+        w.set_disk(string(&s["disk"]).into());
+        if saved{
+            let message=match w.get_dialog(){
+                3=>"已删除环境",2=>"已保存代理",_ if w.get_menu_index()<0=>{w.set_page(0);"已创建环境"},_=>"已保存环境"
+            };
+            w.set_saving(false);
+            w.set_dialog(0);
+            w.set_password("".into());w.set_raw("".into());
+            toast(&w,message);
+        }
+        w.set_ready(true);
+    });
     ui.run()?;
     Ok(())
 }

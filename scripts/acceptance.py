@@ -257,7 +257,7 @@ def browser():
         e=s["environments"][0]
         assert e["default"] and e["config"]["seed"]
         return e
-    check("single EXE default environment",provision)
+    check("single EXE first managed environment",provision)
     def settings():
         initial=app("list")
         assert initial["settings"]==dict(maxSessions=1,idleMs=300000,pageSize=50,previewBytes=65536,warningBytes=256*MiB)
@@ -369,10 +369,17 @@ def browser():
             rect=wintypes.RECT()
             assert user.GetClientRect(hwnd,ctypes.byref(rect))
             scale=user.GetDpiForWindow(hwnd)/96
-            point=(round(30*scale)<<16)|(rect.right-round(108*scale))
-            for message,flags in ((0x200,0),(0x201,1),(0x202,0)):
-                assert user.PostMessageW(hwnd,message,flags,point)
-                time.sleep(.15)
+            def click(x,y,right=False):
+                point=(round(y*scale)<<16)|round(x*scale)
+                for message,flags in ((0x200,0),(0x204 if right else 0x201,2 if right else 1),(0x205 if right else 0x202,0)):
+                    assert user.PostMessageW(hwnd,message,flags,point)
+                    time.sleep(.12)
+            width,height=rect.right/scale,rect.bottom/scale
+            row=max(48,min(62,height*.0792))+max(48,min(67,height*.0854))+30
+            click(80,row,True)
+            click(120,row+22)
+            click(width/2+177,height/2+6)
+            click(width/2+167,height/2+151)
             eventually(lambda:app("export")["seed"]!=before["seed"])
             changed=app("list")["environments"][0]
             assert changed["pendingRestart"] and "observed" not in changed["network"]
@@ -919,6 +926,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
         print("Job CPU",psutil.Process(proc.pid).cpu_affinity(),"Memory limit",limits["JobMemoryLimit"])
     try:
         initialize()
+        if not app("list")["environments"]:
+            app("create",config={"mode":"random","name":"环境 01","region":"JP"})
         if suite=="browser":
             browser()
         elif suite=="region":

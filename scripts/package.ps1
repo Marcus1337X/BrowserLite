@@ -16,13 +16,15 @@ $requests=@(
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
  '{"jsonrpc":"2.0","method":"notifications/initialized"}'
  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+ '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"browserlite","arguments":{"action":"list"}}}'
  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"browserlite","arguments":{"action":"create","config":{"mode":"random"}}}}'
  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browserlite","arguments":{"action":"copy"}}}'
  '{"jsonrpc":"2.0","id":5,"method":"shutdown"}'
 )
 $r=@($requests | & $exe --mcp | ForEach-Object {ConvertFrom-Json -InputObject $_ -Depth 80})
-if ($LASTEXITCODE -or $r.Count -ne 5 -or !$r[0].result.protocolVersion -or 'browserlite' -notin $r[1].result.tools.name -or $r[4].id -ne 5){throw 'MCP smoke failed'}
-$ids=@(2,3 | ForEach-Object {($r[$_].result.content[0].text | ConvertFrom-Json).id})
+if ($LASTEXITCODE -or $r.Count -ne 6 -or !$r[0].result.protocolVersion -or 'browserlite' -notin $r[1].result.tools.name -or $r[5].id -ne 5){throw 'MCP smoke failed'}
+if (($r[2].result.content[0].text | ConvertFrom-Json).environments.Count -ne 0){throw 'First start must be empty'}
+$ids=@(3,4 | ForEach-Object {($r[$_].result.content[0].text | ConvertFrom-Json).id})
 if ($ids[0] -eq $ids[1] -or ($ids -notmatch '^\d{6}$')){throw 'Environment smoke failed'}
 $r|ConvertTo-Json -Depth 80 | Set-Content smoke.json
 python scripts/browser-smoke.py $exe | Tee-Object -FilePath tests.log -Append

@@ -11,21 +11,24 @@ export struct Client { name: string, command: string, connected: bool }
 component Label inherits Text {
     font-size: 16px; color: #1d1d1f; vertical-alignment: center; overflow: elide;
 }
-component Icon inherits Image {
-    width: 21px; height: 21px; image-fit: contain;
+component Icon inherits Rectangle {
+    in property <image> source;
+    width: 21px;
+    Image { width: parent.width; height: self.width; image-fit: contain; source: root.source; }
 }
 component Rule inherits Rectangle { height: 1px; background: #d9d9df; }
 component Dot inherits Rectangle {
     in property <bool> active;
     in property <bool> pending;
-    width: 8px; height: 8px; border-radius: 4px;
-    background: pending ? #e98a10 : active ? #23af69 : #949ba7;
+    width: 8px;
+    Rectangle { width: 8px; height: 8px; border-radius: 4px;
+    background: root.pending ? #e98a10 : root.active ? #23af69 : #949ba7; }
 }
 component Light inherits Rectangle {
     in property <color> tint;
     in property <string> mark;
     callback activate();
-    width: 21px; height: 32px;
+    width: 21px;
     Rectangle {
         width: 13px; height: 13px; border-radius: 7px; background: root.tint;
         Label { text: hit.has-hover ? root.mark : ""; horizontal-alignment: center; font-size: 11px; color: #000000ab; }
@@ -35,7 +38,7 @@ component Light inherits Rectangle {
 component Badge inherits Rectangle {
     in property <image> glyph;
     width: 60px; background: #eff1f5;
-    Icon { source: root.glyph; width: 24px; height: 24px; }
+    Icon { source: root.glyph; width: 24px; }
 }
 component Datum inherits Rectangle {
     in property <string> caption;
@@ -57,7 +60,7 @@ component Metric inherits Rectangle {
     horizontal-stretch: 1;
     HorizontalLayout {
         padding-left: 18px; spacing: 10px;
-        Icon { source: root.glyph; width: 18px; height: 18px; }
+        Icon { source: root.glyph; width: 18px; }
         Label { text: root.caption; font-weight: 600; color: #636366; }
         Label { text: root.content; horizontal-stretch: 1; }
     }
@@ -108,7 +111,7 @@ component Field inherits Rectangle {
         if root.refresh || root.secret: Rectangle {
             width: 35px; x: parent.width - self.width; border-radius: 8px;
             background: opt.has-hover || root.revealed ? #e4efff : transparent;
-            Icon { source: root.refresh ? @image-url("art/refresh.svg") : @image-url("art/eye.svg"); width: 17px; height: 17px; }
+            Icon { source: root.refresh ? @image-url("art/refresh.svg") : @image-url("art/eye.svg"); width: 17px; }
             opt := TouchArea { mouse-cursor: pointer; clicked => {
                 if root.refresh { root.regenerate(); } else { root.revealed = !root.revealed; }
             } }
@@ -145,7 +148,6 @@ export component Monitor inherits Window {
     in property <[Profile]> profiles;
     in property <[Entry]> logs;
     in property <[Client]> clients;
-    in property <[Region]> regions;
     in-out property <string> path;
     in-out property <int> page;
     in-out property <int> selection: -1;
@@ -155,7 +157,6 @@ export component Monitor inherits Window {
     in-out property <string> target;
     in-out property <string> name;
     in-out property <string> seed;
-    in-out property <Region> region;
     in-out property <int> protocol;
     in-out property <string> host;
     in-out property <string> port;
@@ -176,7 +177,6 @@ export component Monitor inherits Window {
     callback open-editor(int,int);
     callback save();
     callback new-seed();
-    callback filter-regions(string);
     callback parse-proxy(string);
     callback test-proxy();
     callback update-path(string);
@@ -185,7 +185,7 @@ export component Monitor inherits Window {
     callback move-by(float,float);
     function dismiss() {
         if root.saving {return;}
-        if root.dialog == 5 {root.dialog = 1;} else {root.dialog = 0; root.notice = ""; root.raw = ""; root.password = "";}
+        root.dialog = 0; root.notice = ""; root.raw = ""; root.password = "";
     }
     function manual() {root.raw = ""; root.notice = "";}
     FocusScope {
@@ -219,7 +219,7 @@ export component Monitor inherits Window {
                     width: 90px;
                     HorizontalLayout {
                         spacing: 8px; alignment: center;
-                        Icon { width: 19px; height: 19px; source: i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/history.svg") : @image-url("art/plug.svg"); }
+                        Icon { width: 19px; source: i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/history.svg") : @image-url("art/plug.svg"); }
                         Label { text: tab; font-weight: 600; color: i == root.page || nav.has-hover ? #20232a : #676c75; }
                     }
                     if i == root.page: Rectangle { width: 70px; height: 3px; y: parent.height - 3px; background: #525a67; }
@@ -238,7 +238,7 @@ export component Monitor inherits Window {
                 y: 0; height: root.bar;
                 HorizontalLayout {
                     padding-left: 18px; padding-right: 16px; spacing: 9px;
-                    Icon { source: @image-url("art/grid.svg"); width: 19px; height: 19px; }
+                    Icon { source: @image-url("art/grid.svg"); width: 19px; }
                     Label { text: "环境列表"; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
                     Label { text: root.profiles.length + " / 10"; color: #636366; font-size: 14px; }
                 }
@@ -252,7 +252,7 @@ export component Monitor inherits Window {
                         padding-left: 20px; padding-right: 16px; spacing: 11px;
                         Dot { active: item.running; pending: item.pending; }
                         Label { horizontal-stretch: 1; text: item.label; color: root.selection == i ? white : #1d1d1f; }
-                        Image { width: 21px; height: 16px; source: item.region.flag; image-fit: contain; }
+                        Rectangle { width: 23px; Image { width: 21px; height: 16px; source: item.region.flag; image-fit: contain; } }
                     }
                     row := TouchArea {
                         mouse-cursor: pointer;
@@ -271,7 +271,7 @@ export component Monitor inherits Window {
                 opacity: root.profiles.length >= 10 ? 0.45 : 1;
                 Rectangle { y: 0; height: 1px; background: #cfcfd6; }
                 HorizontalLayout { alignment: center; spacing: 8px;
-                    Icon { width: 17px; height: 17px; source: @image-url("art/plus.svg"); }
+                    Icon { width: 17px; source: @image-url("art/plus.svg"); }
                     Label { text: "添加环境"; font-weight: 600; }
                 }
                 plus := TouchArea { enabled: root.ready && root.profiles.length < 10; mouse-cursor: pointer; clicked => { root.open-editor(1,-1); } }
@@ -284,7 +284,7 @@ export component Monitor inherits Window {
                 background: #fafafc;
                 VerticalLayout {
                     padding-bottom: 39px; alignment: center;
-                    Image { source: @image-url("art/logo.svg"); width: 120px; height: 127px; }
+                    Rectangle { height: 127px; Image { source: @image-url("art/logo.svg"); width: 120px; height: 127px; } }
                     Rectangle { height: 15px; }
                     Label { text: "BrowserLite"; font-family: "Segoe UI"; font-weight: 700; font-size: 35px; height: 44px; horizontal-alignment: center; color: #323944; }
                     Rectangle { height: 8px; }
@@ -309,13 +309,13 @@ export component Monitor inherits Window {
                     VerticalLayout {
                         width: view.visible-width;
                         for group in root.current.groups: Rectangle {
-                            min-height: max(108px, view.height / 4);
+                            min-height: max(group.kind == 2 ? 158px : group.kind == 0 ? 133px : 111px, view.height / 4);
                             HorizontalLayout {
                                 Badge { glyph: group.kind == 0 ? @image-url("art/system.svg") : group.kind == 1 ? @image-url("art/screen.svg") : group.kind == 2 ? @image-url("art/cpu.svg") : @image-url("art/globe.svg"); }
                                 VerticalLayout {
                                     padding-left: 24px; padding-right: 20px; horizontal-stretch: 1;
                                     for fact in group.rows: HorizontalLayout {
-                                        spacing: 16px; min-height: 32px; vertical-stretch: 1;
+                                        spacing: 16px; min-height: fact.long ? (root.width < 940px ? 65px : 46px) : 30px; vertical-stretch: 1;
                                         Label { text: fact.caption; width: 70px; font-weight: 600; color: #636366; horizontal-alignment: right; }
                                         Text { text: fact.content; font-size: fact.long ? 15px : 16px; color: #1d1d1f; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                                     }
@@ -350,10 +350,10 @@ export component Monitor inherits Window {
                 Rectangle {
                     height: root.bar; background: #eff1f5;
                     HorizontalLayout {
-                        padding-left: 30px; padding-right: 30px; spacing: 16px;
+                        padding-left: 30px; padding-right: 30px; padding-top: 9px; padding-bottom: 9px; spacing: 16px;
                         Label { text: "软件本体所在路径"; font-size: 15px; font-weight: 600; color: #525865; }
                         Rectangle {
-                            horizontal-stretch: 1; height: 32px;
+                            horizontal-stretch: 1;
                             TextInput { text <=> root.path; single-line: true; font-size: 15px; vertical-alignment: center; edited => {root.update-path(self.text);} }
                             Rule { y: parent.height - 1px; background: #b6bbc5; }
                         }
@@ -366,7 +366,7 @@ export component Monitor inherits Window {
                         padding-left: 31px; padding-right: 31px; spacing: 13px; alignment: center;
                         HorizontalLayout {
                             height: 30px; spacing: 10px;
-                            Icon { source: i == 0 ? @image-url("art/terminal.svg") : i == 1 ? @image-url("art/spark.svg") : @image-url("art/orbit.svg"); width: 25px; height: 25px; }
+                            Icon { source: i == 0 ? @image-url("art/terminal.svg") : i == 1 ? @image-url("art/spark.svg") : @image-url("art/orbit.svg"); width: 25px; }
                             Label { text: client.name; font-size: 21px; font-weight: 600; horizontal-stretch: 1; }
                             Dot { active: client.connected; }
                             Label { text: client.connected ? "已连接" : "未连接"; font-size: 15px; color: #62656e; }
@@ -426,39 +426,9 @@ export component Monitor inherits Window {
                 }
             }
         }
-        if root.dialog == 5: Rectangle {
-            width: 422px; height: 425px; background: #f5f5f7; border-radius: 14px; clip: true;
-            TouchArea {}
-            VerticalLayout {
-                HorizontalLayout { height: 60px; padding-left: 12px; padding-right: 10px; spacing: 6px;
-                    Rectangle {
-                        height: 36px; horizontal-stretch: 1; background: white; border-radius: 8px;
-                        if query.text == "": Label { x: 10px; text: "搜索国家或地区"; color: #83858d; font-size: 14px; }
-                        query := TextInput { x: 10px; width: parent.width - 20px; single-line: true; vertical-alignment: center; edited => {root.filter-regions(self.text);} }
-                        init => {query.focus();}
-                    }
-                    Button { caption: "取消"; plain: true; fire => {root.dismiss();} }
-                }
-                Rectangle {
-                    background: white; vertical-stretch: 1;
-                    if root.regions.length == 0: Label { text: "未找到地区"; horizontal-alignment: center; }
-                    ListView {
-                        for place in root.regions: Rectangle {
-                            height: 42px; border-radius: 7px; background: pick.has-hover ? #e4efff : transparent;
-                            HorizontalLayout { padding-left: 17px; padding-right: 17px; spacing: 12px;
-                                Image { source: place.flag; width: 23px; height: 17px; image-fit: contain; }
-                                Label { text: place.label; font-size: 15px; horizontal-stretch: 1; }
-                                Label { text: place.code == root.region.code ? "✓" : ""; color: #007aff; }
-                            }
-                            pick := TouchArea { mouse-cursor: pointer; clicked => { root.region = place; root.dialog = 1; root.notice = ""; } }
-                        }
-                    }
-                }
-            }
-        }
         if root.dialog >= 1 && root.dialog <= 3: Rectangle {
             width: root.dialog == 3 ? 308px : 456px;
-            height: root.dialog == 3 ? 156px : root.dialog == 2 ? 476px : 376px;
+            height: root.dialog == 3 ? 156px : root.dialog == 2 ? 462px : 362px;
             background: #f5f5f7; border-radius: 17px; border-width: 1px; border-color: #ffffff99;
             drop-shadow-blur: 38px; drop-shadow-color: #10234530; drop-shadow-offset-y: 10px;
             TouchArea {}
@@ -476,20 +446,7 @@ export component Monitor inherits Window {
                         Field { caption: "环境名称"; value <=> root.name; }
                         Field { caption: "环境编号"; locked: true; value <=> root.target; }
                         Field { caption: "指纹种子"; value <=> root.seed; refresh: true; regenerate => {root.new-seed();} }
-                        Rectangle {
-                            height: 50px;
-                            Label { x: 2px; text: "所在地区"; font-size: 14px; }
-                            Rectangle {
-                                height: 35px; x: 86px; width: parent.width - self.x; background: region-btn.has-hover ? #e4efff : #f3f4f6; border-radius: 8px;
-                                HorizontalLayout {
-                                    padding-left: 10px; padding-right: 12px; spacing: 8px;
-                                    if root.region.code != "": Image { source: root.region.flag; width: 20px; height: 16px; image-fit: contain; }
-                                    Label { text: root.region.code == "" ? "默认（跟随出口 IP）" : root.region.label; color: root.region.code == "" ? #83858d : #1b1d24; font-size: 15px; horizontal-stretch: 1; }
-                                    Label { text: "⌄"; }
-                                }
-                                region-btn := TouchArea { mouse-cursor: pointer; clicked => { root.filter-regions(""); root.dialog = 5; } }
-                            }
-                        }
+                        Field { caption: "所在地区"; locked: true; value: "跟随出口IP"; }
                     }
                     if root.dialog == 2: VerticalLayout {
                         padding-left: 13px; padding-right: 13px; alignment: center;

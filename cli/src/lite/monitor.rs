@@ -44,10 +44,7 @@ fn profile(e: &Value, regions: &[Region]) -> Profile {
     } else {
         &net["observed"]
     };
-    let code = cfg["region"]
-        .as_str()
-        .or_else(|| net["region"].as_str()?.split_whitespace().next())
-        .unwrap_or("");
+    let code = net["region"].as_str().and_then(|s|s.split_whitespace().next()).unwrap_or("");
     let region = regions
         .iter()
         .find(|r| r.code.eq_ignore_ascii_case(code))
@@ -106,7 +103,7 @@ fn profile(e: &Value, regions: &[Region]) -> Profile {
     add(
         3,
         &[
-            ("所在地区", region.label.to_string()),
+            ("所在地区", if region.code.is_empty() { "跟随出口IP".into() } else { region.label.to_string() }),
             ("系统时区", string(&data["timezone"])),
             ("系统语言", string(&data["language"])),
         ],
@@ -216,7 +213,6 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<()> {
         ui.set_name(format!("环境 {n:02}").into());
         ui.set_target(id.to_string().into());
         ui.set_seed(seed());
-        ui.set_region(Region::default());
     } else {
         let item = ui
             .get_profiles()
@@ -227,11 +223,7 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<()> {
             return Err("请先停止运行，再删除此环境".into());
         }
         ui.set_name(item.label);
-        ui.set_region(Region::default());
         let (_, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
-        if cfg["region"].is_string() {
-            ui.set_region(item.region);
-        }
         ui.set_seed(if item.seed.is_empty() {
             seed()
         } else {
@@ -268,9 +260,7 @@ fn request(ui: &Monitor) -> Result<Value> {
                 .ok()
                 .filter(|v| *v > 0)
                 .ok_or("种子范围为 1 至 4294967295")?;
-            let region = ui.get_region().code;
-
-            cfg = json!({"name":name,"seed":seed,"region":if region.is_empty(){Value::Null}else{json!(region.as_str())}});
+            cfg = json!({"name":name,"seed":seed});
             if ui.get_menu_index() < 0 {
                 "create"
             } else {
@@ -418,28 +408,7 @@ pub fn gui() -> Result<()> {
         let _ = slint::quit_event_loop();
     });
 
-    let mut choices = regions()?;
-    choices.insert(
-        0,
-        Region {
-            label: "默认（跟随出口 IP）".into(),
-            ..Default::default()
-        },
-    );
-    let regions = Rc::new(choices);
-    let places = regions.clone();
-    let weak = ui.as_weak();
-    ui.on_filter_regions(move |q| {
-        let w = weak.unwrap();
-        let q = q.trim().to_uppercase();
-        w.set_regions(model(
-            places
-                .iter()
-                .filter(|r| r.code.contains(&q) || r.label.contains(&q))
-                .cloned()
-                .collect(),
-        ));
-    });
+    let regions = regions()?;
     let states = Rc::new(RefCell::new([false; 3]));
     let online = states.clone();
     ui.set_path(exe.to_string_lossy().as_ref().into());

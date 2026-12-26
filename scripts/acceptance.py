@@ -927,7 +927,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     try:
         initialize()
         if not app("list")["environments"]:
-            app("create",config={"mode":"random","name":"环境 01","region":"JP"})
+            app("create",config={"mode":"random","name":"环境 01"})
         if suite=="browser":
             browser()
         elif suite=="region":

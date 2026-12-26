@@ -26,6 +26,6 @@ fn main() {
     ensure_dashboard_dir();
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent-light".into())
-        .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer);
+        .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
     slint_build::compile_with_config("ui/monitor.slint", config).unwrap();
 }

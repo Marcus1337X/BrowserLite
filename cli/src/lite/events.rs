@@ -107,7 +107,9 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
                     params![n.as_i64().ok_or("invalid step")?, id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
-                data.push(json!({"name":tool,"arguments":serde_json::from_str::<Value>(&args)?}));
+                let args: Value = serde_json::from_str(&args)?;
+                crate::mcp::check_lite_call(&tool, &args)?;
+                data.push(json!({"name":tool,"arguments":args}));
             }
             c.execute(
                 "INSERT OR REPLACE INTO flows VALUES(?,?,?)",

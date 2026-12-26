@@ -43,11 +43,6 @@ const METHODS: &[&str] = &[
     "Storage.getUsageAndQuota",
     "Storage.clearDataForOrigin",
     "Network.getCookies",
-    "Emulation.setDeviceMetricsOverride",
-    "Emulation.clearDeviceMetricsOverride",
-    "Emulation.setTouchEmulationEnabled",
-    "Emulation.setGeolocationOverride",
-    "Emulation.clearGeolocationOverride",
     "Performance.enable",
     "Performance.getMetrics",
     "Performance.disable",
@@ -96,6 +91,9 @@ fn only_probe_confirmed_webgl() {
         );
     }
 }
+pub(crate) fn supports(method: &str) -> bool {
+    METHODS.contains(&method)
+}
 pub fn schema() -> Value {
     json!({"name":"browserlite_debug","description":"Use DevTools on an already open environment. params follows CDP. Events including scripts, pauses, errors, security and issues appear in browserlite timeline. Enable DOM before CSS. BrowserLite.schedule takes params.script to run without blocking while paused. Heap snapshots are streamed to disk.","inputSchema":{"type":"object","required":["method"],"properties":{"session":{"type":"string"},"method":{"enum":METHODS},"params":{"type":"object"}}}})
 }
@@ -119,7 +117,7 @@ fn send(id: i64, msg: Value) -> Result<Value> {
 }
 pub async fn run(client: &CdpClient, sid: &str, a: &Value) -> std::result::Result<Value, String> {
     let method = a["method"].as_str().ok_or("method required")?;
-    if !METHODS.contains(&method) {
+    if !supports(method) {
         return Err("unsupported debug command".into());
     }
     let mut params = a.get("params").cloned().unwrap_or_else(|| json!({}));

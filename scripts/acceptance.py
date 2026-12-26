@@ -251,6 +251,27 @@ def memory(label, window=None):
 
 
 def browser():
+    def tool_surface():
+        params={}
+        names=set()
+        while True:
+            page=rpc("tools/list",params)
+            for entry in page["tools"]:
+                assert entry["name"] not in names
+                names.add(entry["name"])
+                assert "capture" not in entry["inputSchema"].get("properties",{})
+            if "nextCursor" not in page:
+                break
+            params={"cursor":page["nextCursor"]}
+        assert {"browserlite","browserlite_debug","agent_browser_set_headers",
+                "agent_browser_react_tree","agent_browser_webmcp_list"} <= names
+        assert not any(n.startswith(("agent_browser_auth_","agent_browser_record_",
+                                     "agent_browser_flow_")) for n in names)
+        for suffix in ("set_geo","set_device","device","set_viewport"):
+            assert "agent_browser_"+suffix not in names
+        print("BrowserLite MCP tool count",len(names))
+    check("MCP tool scope and pagination",tool_surface)
+
     def provision():
         s=app("list")
         assert len(s["environments"])==1 and s["kernels"]==["159.0.8154.58"],s
@@ -262,7 +283,7 @@ def browser():
         initial=app("list")
         assert initial["settings"]==dict(maxSessions=1,idleMs=300000,pageSize=50,previewBytes=65536,warningBytes=256*MiB)
         original=initial["environments"][0]["id"]
-        custom=dict(mode="custom",seed=42,name="环境 A",group="测试",cores=2)
+        custom=dict(mode="custom",seed=42,name="环境 A",group="测试",cores=2,width=960,height=640)
         a=app("create",config=custom)["id"]
         cfg=app("export",id=a)
         assert all(cfg[k]==v for k,v in custom.items())
@@ -573,12 +594,16 @@ def browser():
         assert debug("Storage.getUsageAndQuota",origin=base)["quota"]>0
         debug("Storage.clearDataForOrigin",origin=base,storageTypes="local_storage,cookies")
         eventually(lambda:js("!localStorage.getItem('fixture') && !document.cookie.includes('fixture=')"))
-        try:
-            debug("Emulation.setDeviceMetricsOverride",width=720,height=480,deviceScaleFactor=1,mobile=False)
-            assert js("[innerWidth,innerHeight]")==[720,480]
-        finally:
-            debug("Emulation.clearDeviceMetricsOverride")
-    check("cookie attributes, storage cleanup and viewport emulation",storage)
+        previous=js("[innerWidth,innerHeight]")
+        for name,args in [
+            ("agent_browser_set_viewport",dict(width=720,height=480)),
+            ("agent_browser_batch",dict(commands=[["set","viewport","720","480"]])),
+            ("browserlite_debug",dict(method="Emulation.setDeviceMetricsOverride",
+                                      params=dict(width=720,height=480,deviceScaleFactor=1,mobile=False))),
+        ]:
+            assert rpc("tools/call",dict(name=name,arguments=args)).get("isError"),name
+        assert js("[innerWidth,innerHeight]")==previous
+    check("cookie attributes, storage cleanup and environment-managed viewport",storage)
 
     def isolation():
         js("localStorage.setItem('test','A');document.cookie='abc=A';true")

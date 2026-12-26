@@ -206,6 +206,7 @@ fn fresh_seed(c: &Connection) -> Result<u32> {
     }
 }
 fn validate_config(c: &Connection, cfg: &mut Value) -> Result<()> {
+    viewport(cfg)?;
     match cfg["mode"].as_str() {
         Some("random") if cfg["seed"].is_null() => cfg["seed"] = json!(fresh_seed(c)?),
         Some("default") => cfg["seed"] = Value::Null,
@@ -217,6 +218,18 @@ fn validate_config(c: &Connection, cfg: &mut Value) -> Result<()> {
     }
     kernel_path(c, cfg["kernel"].as_str().ok_or("内核版本无效")?)?;
     Ok(())
+}
+fn viewport(cfg: &Value) -> Result<Option<(u32, u32)>> {
+    if cfg["width"].is_null() && cfg["height"].is_null() {
+        return Ok(None);
+    }
+    let dimension = |v: &Value| {
+        v.as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .ok_or("视口宽度和高度须同时设置为正整数")
+    };
+    Ok(Some((dimension(&cfg["width"])?, dimension(&cfg["height"])?)))
 }
 fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
@@ -285,6 +298,9 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             if let Some(config) = a.get("config") {
                 let mut patch = config.as_object().ok_or("配置格式无效")?.clone();
                 check_region(&patch)?;
+                if patch.contains_key("width") != patch.contains_key("height") {
+                    return Err("请同时设置视口宽度和高度".into());
+                }
                 if let Some(value) = patch.get_mut("name") {
                     let name = value.as_str().map(str::trim).filter(|s| !s.is_empty())
                         .ok_or("请填写环境名称")?;
@@ -354,6 +370,20 @@ mod proxy;
 mod runtime;
 pub use monitor::gui;
 pub use runtime::*;
+
+#[test]
+fn viewport_uses_paired_environment_dimensions() {
+    assert_eq!(viewport(&json!({})).unwrap(), None);
+    assert_eq!(viewport(&json!({"width":null,"height":null})).unwrap(), None);
+    let cfg = json!({"width":1280,"height":720});
+    assert!(runtime::launch_flags(bundle::VERSION, &cfg)
+        .unwrap()
+        .iter()
+        .any(|arg| arg == "--window-size=1280,720"));
+    for cfg in [json!({"width":720}), json!({"width":0,"height":720})] {
+        assert!(viewport(&cfg).is_err());
+    }
+}
 
 #[test]
 fn multiple_profiles_share_one_browser_slot() {

@@ -51,7 +51,7 @@ pub(super) fn launch_flags(v: &str, cfg: &Value) -> Result<Vec<String>> {
             flags.push(format!("--{flag}={value}"))
         }
     }
-    if let (Some(w), Some(h)) = (cfg["width"].as_u64(), cfg["height"].as_u64()) {
+    if let Some((w, h)) = viewport(cfg)? {
         flags.push(format!("--window-size={w},{h}"));
     }
     Ok(flags)
@@ -123,10 +123,8 @@ fn response(value: Value, error: bool) -> Value {
 type Call<'a> = dyn Fn(&Value) -> std::result::Result<Value, String> + 'a;
 fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> {
     let name = params["name"].as_str().ok_or("missing tool")?;
-    if name.ends_with("_timezone") || name.ends_with("_locale") {
-        return Err("语言和时区按出口 IP 自动确定".into());
-    }
     let a = &params["arguments"];
+    crate::mcp::check_lite_call(name, a)?;
     if name == "browserlite" {
         let data = match a["action"].as_str() {
             Some("create") => {
@@ -354,6 +352,10 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
                 |r| r.get(0),
             )?;
             let steps: Vec<Value> = serde_json::from_str(&data)?;
+            for step in &steps {
+                let tool = step["name"].as_str().ok_or("invalid flow step")?;
+                crate::mcp::check_lite_call(tool, &step["arguments"])?;
+            }
             for (i, mut step) in steps.into_iter().enumerate() {
                 step["arguments"]["session"] = json!(id.to_string());
                 let r = invoke(&mut c, &step, call)?;
@@ -376,10 +378,11 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
                 )
                 .optional()?
                 .ok_or("step is not part of this environment")?;
-            selected.push((seq, name, s));
+            let args: Value = serde_json::from_str(&s)?;
+            crate::mcp::check_lite_call(&name, &args)?;
+            selected.push((seq, name, args));
         }
-        for (seq, name, s) in selected {
-            let mut a: Value = serde_json::from_str(&s)?;
+        for (seq, name, mut a) in selected {
             a["session"] = json!(id.to_string());
             let r = invoke(&mut c, &json!({"name":name,"arguments":a}), call)?;
             let failed = r["isError"] == true;

@@ -749,14 +749,73 @@ fn handle_request(
     }
 }
 
+// Keep the upstream CLI independent of BrowserLite's environment policy.
+pub(crate) fn lite_tool_allowed(name: &str) -> bool {
+    !matches!(
+        name,
+        TOOL_SET_VIEWPORT
+            | TOOL_SET_DEVICE
+            | TOOL_DEVICE
+            | TOOL_SET_GEO
+            | TOOL_RECORD_START
+            | TOOL_RECORD_STOP
+            | TOOL_RECORD_RESTART
+            | TOOL_AUTH_SAVE
+            | TOOL_AUTH_LOGIN
+            | TOOL_AUTH_LIST
+            | TOOL_AUTH_SHOW
+            | TOOL_AUTH_DELETE
+            | TOOL_FLOW_STEPS
+            | TOOL_FLOW_SAVE
+            | TOOL_FLOW_RUN
+            | TOOL_FLOW_LIST
+    ) && !name.ends_with("_timezone")
+        && !name.ends_with("_locale")
+}
+
+pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static str> {
+    if name == "browserlite_debug"
+        && !args["method"].as_str().is_some_and(crate::lite::debug::supports)
+    {
+        return Err("不支持此调试方法");
+    }
+    if name.ends_with("_timezone") || name.ends_with("_locale") {
+        return Err("语言和时区按出口 IP 自动确定");
+    }
+    if !lite_tool_allowed(name) {
+        return Err("BrowserLite 未提供此工具，请使用环境配置或 browserlite 流程管理");
+    }
+    if name.starts_with("agent_browser_") && args.get("capture").is_some() {
+        return Err("请通过 browserlite 的 log、flow_save 和 replay 管理流程");
+    }
+    if name == TOOL_BATCH {
+        for step in args["commands"].as_array().into_iter().flatten() {
+            let command = step[0].as_str().unwrap_or_default();
+            let sub = step[1].as_str().unwrap_or_default();
+            if matches!(command, "auth" | "flow" | "record" | "device" | "batch")
+                || (command == "set"
+                    && matches!(
+                        sub,
+                        "geo" | "geolocation" | "device" | "viewport" | "timezone" | "locale"
+                    ))
+            {
+                return Err("批量操作包含 BrowserLite 已停用的命令");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, ProtocolError> {
     let mut tools = tools_for_config(config);
     if crate::lite::enabled() {
-        tools.retain(|tool| {
-            !tool["name"]
-                .as_str()
-                .is_some_and(|n| n.ends_with("_timezone") || n.ends_with("_locale"))
-        });
+        tools.retain(|tool| tool["name"].as_str().is_some_and(lite_tool_allowed));
+        for tool in &mut tools {
+            if let Some(props) = tool["inputSchema"]["properties"].as_object_mut() {
+                props.remove("capture");
+                props.remove("extraArgs");
+            }
+        }
         tools.insert(0, crate::lite::debug::schema());
         tools.insert(0, crate::lite::schema());
     }
@@ -803,6 +862,14 @@ fn initialize_result(params: Option<&Value>, config: &McpConfig) -> Value {
         PROTOCOL_VERSION
     };
 
+    if crate::lite::enabled() {
+        return json!({
+            "protocolVersion": protocol_version,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name":"BrowserLite","title":"BrowserLite","version":env!("CARGO_PKG_VERSION")},
+            "instructions": "Use browserlite to manage environments. Pass a six-digit session to agent_browser_* tools. Only one environment runs at a time. Use agent_browser_snapshot for element refs. Configure width and height together with browserlite edit. Use browserlite log, flow_save, flows and replay for environment-scoped workflows. record_start and record_stop control network logging only."
+        });
+    }
     json!({
         "protocolVersion": protocol_version,
         "capabilities": {
@@ -863,14 +930,26 @@ fn tool_profile_summaries() -> Vec<Value> {
     ]
     .iter()
     .map(|profile| {
-        let tool_count = if *profile == ToolProfile::All {
+        let lite = crate::lite::enabled();
+        let tool_count = if lite && *profile == ToolProfile::All {
+            tools().iter().filter(|t| t["name"].as_str().is_some_and(lite_tool_allowed)).count() + 2
+        } else if lite {
+            profile.tools().iter().filter(|n| lite_tool_allowed(n)).count()
+        } else if *profile == ToolProfile::All {
             tools().len()
         } else {
             profile.tools().len()
         };
+        let description = match (lite, *profile) {
+            (true, ToolProfile::Mobile) => "Media, touch, swipe and mouse tools.",
+            (true, ToolProfile::State) => "Cookies, storage, browser state and sessions.",
+            (true, ToolProfile::Debug) => "Debugging, profiling, files and diagnostics.",
+            (true, ToolProfile::All) => "All BrowserLite MCP tools.",
+            _ => profile.description(),
+        };
         json!({
             "name": profile.name(),
-            "description": profile.description(),
+            "description": description,
             "toolCount": tool_count,
             "usage": format!("agent-browser mcp --tools {}", profile.name()),
         })
@@ -6172,6 +6251,30 @@ fn write_json_line(stdout: &mut io::Stdout, value: &Value) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lite_tools_match_direct_and_batch_dispatch() {
+        for tool in tools() {
+            let name = tool["name"].as_str().unwrap();
+            assert_eq!(lite_tool_allowed(name), check_lite_call(name, &json!({})).is_ok());
+        }
+        for name in ["set_headers", "react_tree", "webmcp_list", "cookies_get"] {
+            assert!(lite_tool_allowed(&format!("agent_browser_{name}")));
+        }
+        for step in [
+            json!(["record", "start"]),
+            json!(["set", "viewport", "800", "600"]),
+            json!(["set", "geolocation", "0", "0"]),
+            json!(["set", "device", "phone"]),
+            json!(["auth", "list"]),
+            json!(["flow", "run", "task"]),
+        ] {
+            assert!(check_lite_call(TOOL_BATCH, &json!({"commands":[["back"],step]})).is_err());
+        }
+        assert!(check_lite_call(TOOL_BATCH, &json!({"commands":[["back"]]})).is_ok());
+        assert!(check_lite_call(TOOL_OPEN, &json!({"capture":["flow"]})).is_err());
+        assert!(check_lite_call("browserlite", &json!({"action":"record_start"})).is_ok());
+    }
+
     #[test]
     fn tool_text_keeps_response_warnings() {
         let value = json!({ "success": true, "data": { "url": "about:blank" },

@@ -124,7 +124,13 @@ pub fn preflight(a: &Value) -> Result<Option<Value>> {
 
 pub fn save_report(c: &Connection, id: i64, report: &Value) -> Result<()> {
     c.execute(
-        "INSERT OR REPLACE INTO exit_info(env,report) VALUES(?,?)",
+        "INSERT INTO exit_info(env,report) VALUES(?,?)
+         ON CONFLICT(env) DO UPDATE SET report=CASE
+         WHEN json_type(exit_info.report,'$.observed')='object'
+          AND json_type(excluded.report,'$.observed') IS NULL
+         THEN json_set(excluded.report,'$.observed',json_extract(exit_info.report,'$.observed'),
+                       '$.observedAt',json_extract(exit_info.report,'$.observedAt'))
+         ELSE excluded.report END",
         params![id, report.to_string()],
     )?;
     Ok(())

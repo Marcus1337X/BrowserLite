@@ -20,6 +20,12 @@ fn db(dir: &Path) -> Result<Connection> {
     c.busy_timeout(std::time::Duration::from_secs(10))?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS env(id INTEGER PRIMARY KEY CHECK(id BETWEEN 100000 AND 999999), cfg TEXT, selected INTEGER DEFAULT 0,owner INTEGER,active TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS selected ON env(selected) WHERE selected=1;
+ CREATE TRIGGER IF NOT EXISTS single_env_insert BEFORE INSERT ON env
+ WHEN NEW.owner IS NOT NULL AND EXISTS(SELECT 1 FROM env WHERE owner IS NOT NULL)
+ BEGIN SELECT RAISE(ABORT,'已有环境运行'); END;
+ CREATE TRIGGER IF NOT EXISTS single_env_update BEFORE UPDATE OF owner ON env
+ WHEN NEW.owner IS NOT NULL AND EXISTS(SELECT 1 FROM env WHERE owner IS NOT NULL AND id<>NEW.id)
+ BEGIN SELECT RAISE(ABORT,'已有环境运行'); END;
  CREATE TABLE IF NOT EXISTS kernels(version TEXT PRIMARY KEY,path TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS log(seq INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,id INTEGER,tool TEXT,args TEXT,result TEXT);
  CREATE TABLE IF NOT EXISTS bodies(seq INTEGER PRIMARY KEY,env INTEGER,at TEXT DEFAULT CURRENT_TIMESTAMP,tab TEXT,request TEXT,kind TEXT,url TEXT,meta TEXT,file TEXT NOT NULL,bytes INTEGER DEFAULT 0,sha256 TEXT,complete INTEGER DEFAULT 0,error TEXT DEFAULT 'capture pending or interrupted');
@@ -184,7 +190,7 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
         "list" => return list(c),
         "log" => {
             let (id, _) = select(c, a)?.ok_or("environment not found")?;
-            return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(args),'result',CASE WHEN tool='browserlite' THEN json_object('isError',json_extract(result,'$.isError')) ELSE json(result) END) FROM log WHERE id={id} AND seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?));
+            return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(CASE WHEN tool='browserlite' THEN json_remove(args,'$.config.proxy') ELSE args END),'result',CASE WHEN tool='browserlite' THEN json_object('isError',json_extract(result,'$.isError')) ELSE json(result) END) FROM log WHERE id={id} AND seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?));
         }
         "kernel_import" | "kernel_remove" => return kernel(c, dir, a, op == "kernel_remove"),
         "settings" => {
@@ -241,6 +247,7 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
             }
         }
         "create" | "import" | "copy" | "edit" | "regenerate" => {
+            let previous_proxy = cfg["proxy"].clone();
             if let Some(patch) = a["config"].as_object() {
                 if ["language", "timezone", "locale", "region"]
                     .iter()
@@ -248,7 +255,7 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
                 {
                     return Err("地区、语言和时区由出口 IP 自动确定，不支持手动指定".into());
                 }
-                if patch.contains_key("proxy") && op == "edit" {
+                if op == "edit" && patch.get("proxy").is_some_and(|p| p != &cfg["proxy"]) {
                     c.execute("DELETE FROM exit_info WHERE env=?", [id])?;
                 }
                 cfg.as_object_mut().unwrap().extend(patch.clone())
@@ -280,6 +287,9 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
                 if op == "regenerate"
                     || a["config"].as_object().is_some_and(|patch| {
                         patch.keys().any(|key| {
+                            if key == "proxy" && cfg["proxy"] == previous_proxy {
+                                return false;
+                            }
                             !matches!(
                                 key.as_str(),
                                 "name" | "notes" | "tags" | "group" | "capture"
@@ -289,9 +299,12 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
                 {
                     clear_observations(c, id)?;
                 }
+                let metadata_only = op == "edit" && a["config"].as_object().is_some_and(|patch| {
+                    patch.keys().all(|k| matches!(k.as_str(), "name" | "notes" | "tags" | "group"))
+                });
                 c.execute(
-                    "UPDATE env SET cfg=?1 WHERE id=?2",
-                    params![cfg.to_string(), id],
+                    "UPDATE env SET active=CASE WHEN ?3 AND active=cfg THEN ?1 ELSE active END,cfg=?1 WHERE id=?2",
+                    params![cfg.to_string(), id, metadata_only],
                 )?;
             }
         }
@@ -317,3 +330,24 @@ mod proxy;
 mod runtime;
 pub use monitor::gui;
 pub use runtime::*;
+
+#[test]
+fn multiple_profiles_share_one_browser_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = db(dir.path()).unwrap();
+    for id in 100001..=100010 {
+        register(&c, &json!({"name":"test"}), Some(id)).unwrap();
+    }
+    assert!(register(&c, &json!({}), None).is_err());
+    c.execute("UPDATE env SET owner=1 WHERE id=100001", []).unwrap();
+    for owner in [1, 2] {
+        assert!(c
+            .execute("UPDATE env SET owner=? WHERE id=100002", [owner])
+            .is_err());
+    }
+    assert!(c
+        .execute("INSERT OR IGNORE INTO env(id,owner) VALUES(100011,2)", [])
+        .is_err());
+    c.execute("UPDATE env SET owner=NULL WHERE id=100001", []).unwrap();
+    c.execute("UPDATE env SET owner=2 WHERE id=100002", []).unwrap();
+}

@@ -24,14 +24,16 @@ component Dot inherits Rectangle {
     Rectangle { width: 8px; height: 8px; border-radius: 4px;
     background: root.pending ? #e98a10 : root.active ? #23af69 : #949ba7; }
 }
-component Light inherits Rectangle {
+component WindowButton inherits Rectangle {
     in property <color> tint;
-    in property <string> mark;
+    in property <image> glyph;
     callback activate();
-    width: 21px;
+    width: 30px;
     Rectangle {
-        width: 13px; height: 13px; border-radius: 7px; background: root.tint;
-        Label { text: hit.has-hover ? root.mark : ""; horizontal-alignment: center; font-size: 11px; color: #000000ab; }
+        width: 24px; height: 24px; border-radius: 3px; background: root.tint;
+        border-width: 1px; border-color: hit.has-hover ? #00000055 : #00000018;
+        Rectangle { border-radius: 3px; background: hit.pressed ? #00000024 : hit.has-hover ? #ffffff22 : transparent; }
+        Image { width: 16px; height: 16px; source: root.glyph; image-fit: contain; }
     }
     hit := TouchArea { clicked => { root.activate(); } mouse-cursor: pointer; }
 }
@@ -214,6 +216,7 @@ export component Monitor inherits Window {
     function manual() {root.raw = ""; root.notice = "";}
     FocusScope {
         key-pressed(event) => {
+            if root.saving { return accept; }
             if event.text == Key.Escape {
                 if root.expanded { root.expanded = false; return accept; }
                 if root.dialog != 0 { root.dismiss(); } else { root.page = 0; root.choose(-1); }
@@ -231,10 +234,10 @@ export component Monitor inherits Window {
                 double-clicked => { root.maximized = !root.maximized; }
             }
             HorizontalLayout {
-                x: 16px; width: root.side - 16px;
-                Light { tint: #fb6058; mark: "×"; activate => { root.close-window(); } }
-                Light { tint: #ffbd44; mark: "−"; activate => { root.minimized = true; } }
-                Light { tint: #2ac740; mark: "+"; activate => { root.maximized = !root.maximized; } }
+                x: 16px; width: 222px;
+                WindowButton { tint: #fb6058; glyph: @image-url("art/window-close.svg"); activate => { root.close-window(); } }
+                WindowButton { tint: #ffbd44; glyph: @image-url("art/window-minimize.svg"); activate => { root.minimized = true; } }
+                WindowButton { tint: #2ac740; glyph: @image-url("art/window-maximize.svg"); activate => { root.maximized = !root.maximized; } }
                 Rectangle { width: 13px; }
                 Label { text: "BrowserLite"; font-family: "Segoe UI"; font-weight: 700; font-size: root.width < 930px ? 16px : 19px; horizontal-stretch: 1; }
             }
@@ -503,7 +506,7 @@ export component Monitor inherits Window {
                         padding-left: 13px; padding-right: 13px; alignment: center;
                         Field { caption: "环境名称"; value <=> root.name; }
                         Field { caption: "环境编号"; locked: true; value <=> root.target; }
-                        Field { caption: "指纹种子"; value <=> root.seed; refresh: true; regenerate => {root.new-seed();} }
+                        Field { caption: "指纹种子"; hint: "默认"; value <=> root.seed; refresh: true; regenerate => {root.new-seed();} }
                     }
                     if root.dialog == 2: VerticalLayout {
                         padding-left: 13px; padding-right: 13px; alignment: center;

@@ -21,7 +21,10 @@ impl Slot {
             &tx,
             "SELECT json_object('id',id,'pid',owner) FROM env WHERE owner IS NOT NULL",
         )? {
-            if crate::connection::is_pid_alive(entry["pid"].as_u64().unwrap_or_default() as u32) {
+            if runtime::slot_busy(
+                entry["id"].as_i64().ok_or("编号无效")?,
+                entry["pid"].as_u64().unwrap_or_default() as u32,
+            ) {
                 return Err(format!("环境 {} 正在使用，请先关闭", entry["id"]).into());
             }
             tx.execute(

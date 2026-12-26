@@ -227,7 +227,15 @@ fn new_profile() -> Result<Value> {
     Ok(json!({"action":"create","id":id,"config":{"name":name,"seed":random_seed()}}))
 }
 
-fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<()> {
+fn revision(id: i64, cfg: &Value) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::new()
+        .chain_update(id.to_le_bytes())
+        .chain_update(cfg.to_string())
+        .finalize()
+        .into()
+}
+fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<[u8; 32]> {
     ui.set_notice("".into());
     ui.set_raw("".into());
     set_address(ui, proxy::Address::default());
@@ -240,13 +248,9 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<()> {
     if dialog == 3 && item.running {
         return Err("请先停止运行，再删除此环境".into());
     }
-    ui.set_name(item.label);
-    let (_, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
-    ui.set_seed(if item.seed.is_empty() {
-        seed()
-    } else {
-        item.seed
-    });
+    let (id, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
+    ui.set_name(cfg["name"].as_str().unwrap_or("未命名").into());
+    ui.set_seed(string(&cfg["seed"]).into());
     if dialog == 2 {
         if let Some(p) = cfg["proxy"].as_str() {
             match proxy::Address::parse(p) {
@@ -259,7 +263,7 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<()> {
         }
     }
     ui.set_dialog(dialog);
-    Ok(())
+    Ok(revision(id, &cfg))
 }
 fn request(ui: &Monitor) -> Result<Value> {
     let id = ui.get_target().parse::<i64>()?;
@@ -270,14 +274,17 @@ fn request(ui: &Monitor) -> Result<Value> {
             if name.is_empty() {
                 return Err("请填写环境名称".into());
             }
-            let seed = ui
-                .get_seed()
-                .trim()
-                .parse::<u32>()
-                .ok()
-                .filter(|v| *v > 0)
-                .ok_or("种子范围为 1 至 4294967295")?;
-            cfg = json!({"name":name,"seed":seed});
+            cfg["name"] = json!(name);
+            let seed = ui.get_seed();
+            if !seed.trim().is_empty() {
+                let seed = seed
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|v| *v > 0)
+                    .ok_or("种子范围为 1 至 4294967295")?;
+                cfg["seed"] = json!(seed);
+            }
             "edit"
         }
         2 => {
@@ -302,7 +309,7 @@ fn request(ui: &Monitor) -> Result<Value> {
     };
     Ok(json!({"id":id,"action":action,"config":cfg}))
 }
-fn store(mut a: Value) -> Result<()> {
+fn store(mut a: Value, expected: Option<[u8; 32]>) -> Result<()> {
     let id = a["id"].as_i64().ok_or("编号无效")?;
     let create = a["action"] == "create";
     let mut c = db(&root())?;
@@ -319,7 +326,14 @@ fn store(mut a: Value) -> Result<()> {
         slot.release(&tx)?;
     } else {
         let (_, cfg) = select(&tx, &a)?.ok_or("所选环境已不存在")?;
+        if expected != Some(revision(id, &cfg)) {
+            return Err("配置已变更，请重新打开".into());
+        }
         if let Some(patch) = a["config"].as_object_mut() {
+            if patch.contains_key("name") && !patch.contains_key("seed") && cfg["mode"] != "default"
+            {
+                return Err("请填写指纹种子".into());
+            }
             patch.retain(|k, v| cfg[k] != *v);
             if patch.contains_key("seed") && cfg["mode"] == "default" {
                 patch.insert("mode".into(), json!("random"));
@@ -330,7 +344,7 @@ fn store(mut a: Value) -> Result<()> {
                 r.get::<_, Option<u32>>(0)
             })?;
             if let Some(pid) = owner {
-                if crate::connection::is_pid_alive(pid) {
+                if runtime::slot_busy(id, pid) {
                     return Err("请先停止运行，再删除此环境".into());
                 }
                 tx.execute("UPDATE env SET owner=NULL,active=NULL WHERE id=?", [id])?;
@@ -491,12 +505,19 @@ pub fn gui() -> Result<()> {
         }
         ui.set_notice("".into());
     });
+    let baseline = Rc::new(std::cell::Cell::new(None));
+    let opened = baseline.clone();
     let weak = ui.as_weak();
     ui.on_open_editor(move |d, i| {
         let w = weak.unwrap();
-        if let Err(e) = editor(&w, d, i) {
-            w.set_dialog(0);
-            toast(&w, &e.to_string());
+        match editor(&w, d, i) {
+            Ok(version) => opened.set(Some(version)),
+            Err(e) => {
+                opened.set(None);
+                w.set_dialog(0);
+                toast(&w, &e.to_string());
+                w.set_toast_error(true);
+            }
         }
     });
     let weak = ui.as_weak();
@@ -548,7 +569,7 @@ pub fn gui() -> Result<()> {
     enum Task {
         Create,
         Select(i64),
-        Save(Value),
+        Save(Value, [u8; 32]),
     }
     let (tx, rx) = mpsc::channel();
     let create = tx.clone();
@@ -576,9 +597,13 @@ pub fn gui() -> Result<()> {
     let weak = ui.as_weak();
     ui.on_save(move || {
         let w = weak.unwrap();
+        if w.get_saving() || w.get_testing() {
+            return;
+        }
+        let Some(version) = baseline.get() else { return };
         match request(&w) {
             Ok(a) => {
-                if tx.send(Task::Save(a)).is_ok() {
+                if tx.send(Task::Save(a, version)).is_ok() {
                     if w.get_dialog() == 2 {
                         w.set_notice("正在检测出口 IP…".into());
                     }
@@ -598,6 +623,7 @@ pub fn gui() -> Result<()> {
         let mut task = None;
         loop {
             let mut saved = false;
+            let writing = matches!(&task, Some(Task::Create | Task::Save(_, _)));
             let result = (|| -> Result<Value> {
                 if !prepared {
                     bundle::prepare()?;
@@ -608,15 +634,15 @@ pub fn gui() -> Result<()> {
                     Some(Task::Create) => {
                         let a = new_profile()?;
                         let id = a["id"].as_i64().ok_or("编号无效")?;
-                        store(a)?;
+                        store(a, None)?;
                         selected = id;
                         saved = true;
                     }
-                    Some(Task::Save(a)) => {
+                    Some(Task::Save(a, version)) => {
                         let id = a["id"].as_i64().unwrap_or_default();
                         let delete = a["action"] == "delete";
                         let edit = a["config"]["name"].is_string();
-                        store(a)?;
+                        store(a, Some(version))?;
                         if delete && selected == id {
                             selected = 0
                         } else if edit {
@@ -635,7 +661,7 @@ pub fn gui() -> Result<()> {
                 Ok(s)
             })()
             .map_err(|e| e.to_string());
-            if out.send((result, selected, saved)).is_err() {
+            if out.send((result, selected, saved, writing)).is_err() {
                 break;
             }
             match rx.recv_timeout(Duration::from_secs(4)) {
@@ -652,7 +678,7 @@ pub fn gui() -> Result<()> {
         Duration::from_millis(180),
         move || {
             preview();
-            let Ok((result, selected, saved)) = updates.try_recv() else {
+            let Ok((result, selected, saved, writing)) = updates.try_recv() else {
                 return;
             };
             let key: SharedString = selected.to_string().into();
@@ -660,8 +686,20 @@ pub fn gui() -> Result<()> {
             let s = match result {
                 Ok(s) => s,
                 Err(e) => {
-                    let e = e.as_str();
+                    // An older refresh error must not unlock an in-flight save.
+                    if w.get_saving() && !writing {
+                        return;
+                    }
                     w.set_saving(false);
+                    if saved {
+                        w.set_dialog(0);
+                        w.set_raw("".into());
+                        w.set_password("".into());
+                        toast(&w, "已保存，界面刷新失败");
+                        w.set_toast_error(true);
+                        return;
+                    }
+                    let e = e.as_str();
                     if w.get_dialog() == 0 {
                         toast(&w, e);
                         w.set_toast_error(true);

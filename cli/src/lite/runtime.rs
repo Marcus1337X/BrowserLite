@@ -14,6 +14,19 @@ fn release(c: &Connection, id: i64) -> Result<()> {
     )?;
     Ok(())
 }
+// A dead MCP owner can leave its daemon closing the browser for a few seconds.
+// Keep the slot reserved until daemon_exit or actual process termination.
+pub(super) fn slot_busy(id: i64, owner: u32) -> bool {
+    crate::connection::is_pid_alive(owner) || daemon_alive(id)
+}
+fn daemon_alive(id: i64) -> bool {
+    let pid = crate::session_files::SessionFile::Pid
+        .path_in(&root().join("sessions"), &id.to_string());
+    fs::read_to_string(pid)
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .is_some_and(crate::connection::is_pid_alive)
+}
 pub(super) fn launch_flags(v: &str, cfg: &Value) -> Result<Vec<String>> {
     let mut flags = vec![];
     if v == bundle::VERSION && cfg["mode"] == "default" {
@@ -123,13 +136,15 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let owners = rows(
         &tx,
-        "SELECT DISTINCT json(owner) FROM env WHERE owner IS NOT NULL",
+        "SELECT json_object('id',id,'pid',owner) FROM env WHERE owner IS NOT NULL",
     )?;
     for owner in owners {
-        if !crate::connection::is_pid_alive(owner.as_u64().unwrap() as u32) {
+        let id = owner["id"].as_i64().ok_or("编号无效")?;
+        let pid = owner["pid"].as_u64().ok_or("进程编号无效")? as u32;
+        if !slot_busy(id, pid) {
             tx.execute(
-                "UPDATE env SET owner=NULL,active=NULL WHERE owner=?1",
-                [owner.as_i64()],
+                "UPDATE env SET owner=NULL,active=NULL WHERE id=?1 AND owner=?2",
+                params![id, pid],
             )?;
         }
     }
@@ -199,7 +214,7 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
                 .ok()
                 .and_then(|v| v["result"]["value"].as_object());
             if let Some(fields) = fields.filter(|v| !v.is_empty()) {
-                c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=?",
+                c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=? AND EXISTS(SELECT 1 FROM env e WHERE e.id=exit_info.env AND e.active=e.cfg)",
                     params![json!(fields).to_string(),n])?;
             } else {
                 clear_observations(c, n)?;
@@ -208,7 +223,9 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         events::tool(c, n, name, a, &value)?;
         OPTIONS.with(|v| v.borrow_mut().clear());
         if (name == "agent_browser_close" && value["isError"] != true)
-            || (value["isError"] == true && !crate::connection::daemon_ready(&n.to_string()))
+            || (value["isError"] == true
+                && !crate::connection::daemon_ready(&n.to_string())
+                && !daemon_alive(n))
         {
             release(c, n)?;
         }
@@ -225,7 +242,13 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
             params![
                 id,
                 name,
-                a.to_string(),
+                if name == "browserlite" && a["config"].get("proxy").is_some() {
+                    let mut args = a.clone();
+                    args["config"]["proxy"] = json!("[已隐藏]");
+                    args.to_string()
+                } else {
+                    a.to_string()
+                },
                 if name == "browserlite" {
                     response(json!({"id":id,"action":a["action"]}), false).to_string()
                 } else {
@@ -419,7 +442,7 @@ pub fn monitor_status(selected: Option<i64>) -> Result<Value> {
         for e in v["environments"].as_array_mut().unwrap() {
             if e["owner"]
                 .as_u64()
-                .is_some_and(|pid| !crate::connection::is_pid_alive(pid as u32))
+                .is_some_and(|pid| !slot_busy(e["id"].as_i64().unwrap_or_default(), pid as u32))
             {
                 e["owner"] = Value::Null;
                 e["pendingRestart"] = json!(0);
@@ -439,7 +462,7 @@ pub fn monitor_status(selected: Option<i64>) -> Result<Value> {
         }
         if e["owner"]
             .as_u64()
-            .is_some_and(|pid| !crate::connection::is_pid_alive(pid as u32))
+            .is_some_and(|pid| !slot_busy(e["id"].as_i64().unwrap_or_default(), pid as u32))
         {
             e["owner"] = Value::Null;
         }

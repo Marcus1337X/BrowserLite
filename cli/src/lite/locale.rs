@@ -165,7 +165,8 @@ pub async fn configure(client: &CdpClient, sid: &str, headless: bool) {
     }
     if let Ok(c) = db(&root()) {
         let _ = c.execute(
-            "INSERT INTO exit_info(env,report) VALUES(?,?) ON CONFLICT(env) DO UPDATE SET report=CASE
+            "INSERT INTO exit_info(env,report) SELECT id,?2 FROM env WHERE id=?1 AND active=cfg
+             ON CONFLICT(env) DO UPDATE SET report=CASE
              WHEN json_extract(exit_info.report,'$.startedAt')=json_extract(excluded.report,'$.startedAt') AND json_extract(exit_info.report,'$.checked')=json_extract(excluded.report,'$.checked')
               AND json_extract(exit_info.report,'$.ip') IS json_extract(excluded.report,'$.ip')
              THEN json_set(exit_info.report,'$.status',json_extract(excluded.report,'$.status'))

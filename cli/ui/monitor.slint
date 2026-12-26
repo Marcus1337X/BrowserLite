@@ -271,7 +271,7 @@ export component Monitor inherits Window {
                     activate => { root.minimized = true; }
                 }
                 WindowButton {
-                    width: root.caption-button; hover-color: #1672dc;
+                    width: root.caption-button; hover-color: #28c840; active-icon: #103919;
                     glyph: root.maximized ? @image-url("art/window-restore.svg") : @image-url("art/window-maximize.svg");
                     activate => { root.maximized = !root.maximized; }
                 }

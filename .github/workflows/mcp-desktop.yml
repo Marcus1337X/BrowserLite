@@ -1,0 +1,32 @@
+name: MCP desktop probes
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Windows x64 build run ID
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  probes:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build }}
+          name: BrowserLite-windows-x64
+          path: dist
+      - shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $p='dist/BrowserLite-windows-x64.zip'
+          if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
+          Expand-Archive $p -DestinationPath 'dist/lab'
+          python -u scripts/mcp-desktop.py 'dist/lab/BrowserLite.exe'

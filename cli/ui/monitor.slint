@@ -14,7 +14,7 @@ component Label inherits Text {
 component Icon inherits Image {
     width: 21px; height: 21px; image-fit: contain;
 }
-component Rule inherits Rectangle { height: 1px; background: #d9d9df; y: parent.height - 1px; }
+component Rule inherits Rectangle { height: 1px; background: #d9d9df; }
 component Dot inherits Rectangle {
     in property <bool> active;
     in property <bool> pending;
@@ -129,7 +129,7 @@ component LogRow inherits Rectangle {
         Label { horizontal-stretch: 1; text: root.tool; }
         Label { width: 16%; text: root.result; color: root.head ? #525865 : root.bad ? #be3737 : #147650; }
     }
-    Rule {}
+    Rule { y: parent.height - 1px;}
 }
 export component Monitor inherits Window {
     title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  环境监视器";
@@ -229,7 +229,7 @@ export component Monitor inherits Window {
                     } }
                 }
             }
-            Rule {}
+            Rule { y: parent.height - 1px;}
         }
         if root.page != 2: Rectangle {
             x: 0; y: root.top; width: root.side; height: root.height - root.top - root.bar;
@@ -242,7 +242,7 @@ export component Monitor inherits Window {
                     Label { text: "环境列表"; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
                     Label { text: root.profiles.length + " / 10"; color: #636366; font-size: 14px; }
                 }
-                Rule {}
+                Rule { y: parent.height - 1px;}
             }
             ListView {
                 y: root.bar + 6px; height: parent.height - root.bar * 2 - 12px;
@@ -300,7 +300,7 @@ export component Monitor inherits Window {
                         Datum { caption: "指纹种子"; content: root.current.seed; copied(s,k) => {root.copy(s,k);} }
                         Datum { caption: "内核版本"; content: root.current.kernel; copied(s,k) => {root.copy(s,k);} }
                     }
-                    Rule {}
+                    Rule { y: parent.height - 1px;}
                 }
                 view := ScrollView {
                     y: root.bar; height: parent.height - root.bar;
@@ -321,7 +321,7 @@ export component Monitor inherits Window {
                                     }
                                 }
                             }
-                            Rule { x: 60px; width: parent.width - 60px; }
+                            Rule { y: parent.height - 1px; x: 60px; width: parent.width - 60px; }
                         }
                     }
                 }
@@ -335,7 +335,7 @@ export component Monitor inherits Window {
                         Datum { caption: "环境名称"; content: root.current.label; copied(s,k) => {root.copy(s,k);} }
                         Datum { caption: "环境编号"; content: root.current.key; copied(s,k) => {root.copy(s,k);} }
                     }
-                    Rule {}
+                    Rule { y: parent.height - 1px;}
                 }
                 LogRow { head: true; stamp: "时间"; tool: "工具"; result: "结果"; }
                 if root.logs.length == 0: Label { text: "暂无日志"; horizontal-alignment: center; color: #636366; vertical-stretch: 1; }
@@ -355,10 +355,10 @@ export component Monitor inherits Window {
                         Rectangle {
                             horizontal-stretch: 1; height: 32px;
                             TextInput { text <=> root.path; single-line: true; font-size: 15px; vertical-alignment: center; edited => {root.update-path(self.text);} }
-                            Rule { background: #b6bbc5; }
+                            Rule { y: parent.height - 1px; background: #b6bbc5; }
                         }
                     }
-                    Rule {}
+                    Rule { y: parent.height - 1px;}
                 }
                 for client[i] in root.clients: Rectangle {
                     vertical-stretch: 1;
@@ -382,7 +382,7 @@ export component Monitor inherits Window {
                             cmd := TouchArea { enabled: client.command != ""; mouse-cursor: pointer; clicked => {root.copy(client.command,"配置命令");} }
                         }
                     }
-                    Rule {}
+                    Rule { y: parent.height - 1px;}
                 }
             }
         }
@@ -401,7 +401,7 @@ export component Monitor inherits Window {
                 Metric { glyph: @image-url("art/memory.svg"); caption: "内存"; content: root.memory; }
                 Metric { glyph: @image-url("art/disk.svg"); caption: "磁盘"; content: root.disk; }
             }
-            Rule { y: 0; }
+            Rule { y: parent.height - 1px; y: 0; }
             TouchArea {
                 width: 14px; height: 14px; x: parent.width - self.width; y: parent.height - self.height;
                 mouse-cursor: nwse-resize;

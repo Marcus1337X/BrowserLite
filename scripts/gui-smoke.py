@@ -46,6 +46,11 @@ def wait(test, seconds=8):
             return
         assert gui.poll() is None, "Window exited"
         time.sleep(.1)
+    capture()
+    raise AssertionError(f"Timeout waiting for {test.__name__} at line {test.__code__.co_firstlineno}")
+
+
+def capture():
     if windows:
         subprocess.run(["pwsh", "-NoProfile", "-Command", r"""
 Add-Type -AssemblyName System.Drawing
@@ -63,10 +68,12 @@ $bmp.Save($ms,[System.Drawing.Imaging.ImageFormat]::Png)
 $b=[Convert]::ToBase64String($ms.ToArray())
 for($i=0; $i -lt $b.Length; $i+=4000){Write-Output ("CAPTURE "+$b.Substring($i,[Math]::Min(4000,$b.Length-$i)))}
 """.replace("WIDTH",str(rect.right)).replace("HEIGHT",str(rect.bottom)).replace("HWND",str(hwnd.value))])
-    raise AssertionError(f"Timeout waiting for {test.__name__} at line {test.__code__.co_firstlineno}")
 
 
 def click(x, y, right=False):
+    cursor = wintypes.POINT(round(x * scale), round(y * scale))
+    user.ClientToScreen(hwnd, ctypes.byref(cursor))
+    user.SetCursorPos(cursor.x, cursor.y)
     point = round(y * scale) << 16 | round(x * scale)
     for message, flags in [(0x200, 0), (0x204 if right else 0x201, 2 if right else 1),
                            (0x205 if right else 0x202, 0)]:
@@ -218,6 +225,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             click(80, row, True)
             click(122, row + 60)
             time.sleep(.65)
+            capture()
             Fixture.good = False
             previous = Fixture.checks
             click(mid + 166, height/2 + 194)

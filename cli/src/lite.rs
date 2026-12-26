@@ -246,7 +246,7 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
                     .iter()
                     .any(|k| patch.contains_key(*k))
                 {
-                    return Err("语言和时区由出口 IP 自动确定，不支持手动指定".into());
+                    return Err("地区、语言和时区由出口 IP 自动确定，不支持手动指定".into());
                 }
                 if patch.contains_key("proxy") && op == "edit" {
                     c.execute("DELETE FROM exit_info WHERE env=?", [id])?;

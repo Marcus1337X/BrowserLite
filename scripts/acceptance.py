@@ -306,7 +306,7 @@ def browser():
         assert result["observed"]=={"language":"ja-JP","timezone":"Asia/Tokyo"},result
         actual=js("fetch('/accepted-language').then(r=>r.text())")
         assert actual.split(",")[0]=="ja-JP",actual
-        for key,value in (("language","fr"),("timezone","Europe/Paris"),("locale","fr-FR")):
+        for key,value in (("language","fr"),("timezone","Europe/Paris"),("locale","fr-FR"),("region","FR")):
             try:
                 app("edit",config={key:value})
             except RuntimeError as error:
@@ -378,8 +378,8 @@ def browser():
             row=max(48,min(62,height*.0792))+max(48,min(67,height*.0854))+30
             click(80,row,True)
             click(120,row+22)
-            click(width/2+177,height/2+6)
-            click(width/2+167,height/2+151)
+            click(width/2+177,height/2+25)
+            click(width/2+167,height/2+119)
             eventually(lambda:app("export")["seed"]!=before["seed"])
             changed=app("list")["environments"][0]
             assert changed["pendingRestart"] and "observed" not in changed["network"]

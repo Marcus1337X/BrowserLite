@@ -429,7 +429,7 @@ export component Monitor inherits Window {
         }
         if root.dialog >= 1 && root.dialog <= 3: Rectangle {
             width: root.dialog == 3 ? 308px : 456px;
-            height: root.dialog == 3 ? 156px : root.dialog == 2 ? 462px : 362px;
+            height: root.dialog == 3 ? 156px : root.dialog == 2 ? 462px : 312px;
             background: #f5f5f7; border-radius: 17px; border-width: 1px; border-color: #ffffff99;
             drop-shadow-blur: 38px; drop-shadow-color: #10234530; drop-shadow-offset-y: 10px;
             TouchArea {}
@@ -441,13 +441,12 @@ export component Monitor inherits Window {
                     if root.dialog == 2: Label { text: root.name; color: #71757d; max-width: 190px; font-size: 13px; }
                 }
                 if root.dialog != 3: Rectangle {
-                    height: root.dialog == 1 ? 204px : 304px; background: white; border-radius: 12px; border-color: #dcdde2; border-width: 1px;
+                    height: root.dialog == 1 ? 154px : 304px; background: white; border-radius: 12px; border-color: #dcdde2; border-width: 1px;
                     if root.dialog == 1: VerticalLayout {
                         padding-left: 13px; padding-right: 13px; alignment: center;
                         Field { caption: "环境名称"; value <=> root.name; }
                         Field { caption: "环境编号"; locked: true; value <=> root.target; }
                         Field { caption: "指纹种子"; value <=> root.seed; refresh: true; regenerate => {root.new-seed();} }
-                        Field { caption: "所在地区"; locked: true; value: "跟随出口IP"; }
                     }
                     if root.dialog == 2: VerticalLayout {
                         padding-left: 13px; padding-right: 13px; alignment: center;

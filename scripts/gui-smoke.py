@@ -98,15 +98,15 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         mid = width/2
         print("Ready", width, height, scale)
         click(90, height - bar * 1.5)
-        click(mid + 165, height/2 + 144)
+        click(mid + 165, height/2 + 119)
         wait(lambda: len(envs()) == 1)
         ident, env = envs()[0]
         assert env["name"] == "环境 01" and env["seed"] and "region" not in env
         print("Empty start and create passed")
         click(80, row, True)
         click(122, row + 22)
-        click(mid + 176, height/2)
-        click(mid + 165, height/2 + 144)
+        click(mid + 176, height/2 + 25)
+        click(mid + 165, height/2 + 119)
         wait(lambda: envs()[0][1]["seed"] != env["seed"])
         assert envs()[0][0] == ident
         print("Right-click edit, seed refresh and stable ID passed")

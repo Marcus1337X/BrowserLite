@@ -80,7 +80,7 @@ pub fn prepare() -> Result<()> {
         install_kernel(&tx, &dir, VERSION, verified_payload()?)?;
     }
     tx.execute("UPDATE env SET cfg=json_set(cfg,'$.kernel',?) WHERE cfg IS NOT NULL AND json_extract(cfg,'$.kernel') IS NULL",[VERSION])?;
-    tx.execute("UPDATE env SET cfg=json_remove(cfg,'$.language','$.timezone','$.locale') WHERE cfg IS NOT NULL AND (json_type(cfg,'$.language') IS NOT NULL OR json_type(cfg,'$.timezone') IS NOT NULL OR json_type(cfg,'$.locale') IS NOT NULL)",[])?;
+    tx.execute("UPDATE env SET cfg=json_remove(cfg,'$.language','$.timezone','$.locale','$.region') WHERE cfg IS NOT NULL AND (json_type(cfg,'$.language') IS NOT NULL OR json_type(cfg,'$.timezone') IS NOT NULL OR json_type(cfg,'$.locale') IS NOT NULL OR json_type(cfg,'$.region') IS NOT NULL)",[])?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")?;
     if tx.execute("INSERT OR IGNORE INTO migrations VALUES('chromix-159')", [])? == 1 {
         let previous = "150.0.7871.186";

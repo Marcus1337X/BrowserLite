@@ -46,6 +46,23 @@ def wait(test, seconds=8):
             return
         assert gui.poll() is None, "Window exited"
         time.sleep(.1)
+    if windows:
+        subprocess.run(["pwsh", "-NoProfile", "-Command", r"""
+Add-Type -AssemblyName System.Drawing
+Add-Type 'using System; using System.Runtime.InteropServices; public class Capture {
+ [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+}'
+$bmp=[System.Drawing.Bitmap]::new(WIDTH,HEIGHT)
+$g=[System.Drawing.Graphics]::FromImage($bmp)
+$dc=$g.GetHdc()
+[Capture]::PrintWindow([IntPtr]HWND,$dc,3)
+$g.ReleaseHdc($dc)
+$g.Dispose()
+$ms=[System.IO.MemoryStream]::new()
+$bmp.Save($ms,[System.Drawing.Imaging.ImageFormat]::Png)
+$b=[Convert]::ToBase64String($ms.ToArray())
+for($i=0; $i -lt $b.Length; $i+=4000){Write-Output ("CAPTURE "+$b.Substring($i,[Math]::Min(4000,$b.Length-$i)))}
+""".replace("WIDTH",str(rect.right)).replace("HEIGHT",str(rect.bottom)).replace("HWND",str(hwnd.value))])
     raise AssertionError(f"Timeout waiting for {test.__name__} at line {test.__code__.co_firstlineno}")
 
 
@@ -54,7 +71,7 @@ def click(x, y, right=False):
     for message, flags in [(0x200, 0), (0x204 if right else 0x201, 2 if right else 1),
                            (0x205 if right else 0x202, 0)]:
         assert user.PostMessageW(hwnd, message, flags, point)
-        time.sleep(.12)
+        time.sleep(.18)
 
 
 def envs():
@@ -129,24 +146,6 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         time.sleep(.6)
         click(width - 89, command_y)
         time.sleep(.6)
-        if config.read_text(encoding="utf8") == original:
-            print("No configuration change after button click")
-            subprocess.run(["pwsh", "-NoProfile", "-Command", r"""
-Add-Type -AssemblyName System.Drawing
-Add-Type 'using System; using System.Runtime.InteropServices; public class Capture {
- [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
-}'
-$bmp=[System.Drawing.Bitmap]::new(WIDTH,HEIGHT)
-$g=[System.Drawing.Graphics]::FromImage($bmp)
-$dc=$g.GetHdc()
-[Capture]::PrintWindow([IntPtr]HWND,$dc,3)
-$g.ReleaseHdc($dc)
-$g.Dispose()
-$ms=[System.IO.MemoryStream]::new()
-$bmp.Save($ms,[System.Drawing.Imaging.ImageFormat]::Png)
-$b=[Convert]::ToBase64String($ms.ToArray())
-for($i=0; $i -lt $b.Length; $i+=4000){Write-Output ("CAPTURE "+$b.Substring($i,[Math]::Min(4000,$b.Length-$i)))}
-""".replace("WIDTH",str(rect.right)).replace("HEIGHT",str(rect.bottom)).replace("HWND",str(hwnd.value))])
         wait(lambda: "BrowserLite" in config.read_text(encoding="utf8"))
         servers = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]
         assert servers["other"] == {"command":"other"}
@@ -211,11 +210,12 @@ for($i=0; $i -lt $b.Length; $i+=4000){Write-Output ("CAPTURE "+$b.Substring($i,[
             # stay open to allow retry without retyping or overwriting the DB.
             click(80, row, True)
             click(122, row + 60)
+            time.sleep(.65)
             Fixture.good = False
             previous = Fixture.checks
             click(mid + 166, height/2 + 194)
             wait(lambda: Fixture.checks > previous)
-            time.sleep(.4)
+            time.sleep(1)
             assert envs()[0][1]["proxy"] == proxy
             Fixture.good = True
             previous = Fixture.checks

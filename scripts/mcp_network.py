@@ -21,10 +21,19 @@ class NetworkFixture(Fixture):
     def do_GET(self):
         if self.path.startswith("/empty/"):
             self.send(b"", status=int(self.path.split("/")[-1]))
-        elif self.path == "/compressed":
-            self.send(COMPRESSED, Content_Encoding="gzip")
+        elif self.path in ("/compressed","/zip-utf8"):
+            mime = "text/plain" if self.path == "/compressed" else "text/plain; charset=utf-8"
+            self.send(COMPRESSED, mime, Content_Encoding="gzip")
         elif self.path == "/large":
             self.send(BINARY, "application/octet-stream")
+        elif self.path == "/paced":
+            self.send_response(200)
+            self.send_header("Content-Type","application/octet-stream")
+            self.send_header("Content-Length",str(len(BINARY)))
+            self.end_headers()
+            for start in range(0,len(BINARY),65536):
+                self.wfile.write(BINARY[start:start+65536])
+                time.sleep(.01)
         elif self.path == "/hop1":
             self.send(b"", status=302, Location="/hop2")
         elif self.path == "/hop2":
@@ -35,7 +44,7 @@ class NetworkFixture(Fixture):
             super().do_GET()
 
     def do_POST(self):
-        if not self.path.startswith("/batch/"):
+        if not self.path.startswith(("/batch/", "/utf8/")):
             return super().do_POST()
         size = int(self.headers.get("Content-Length", 0))
         if not 0 < size < 4096:
@@ -43,7 +52,8 @@ class NetworkFixture(Fixture):
         data = self.rfile.read(size)
         n = int(self.path.split("/")[-1])
         time.sleep((5 - n % 6) * .012)
-        self.send(b"reply:" + data, status=201)
+        mime = "text/plain" if self.path.startswith("/batch/") else "text/plain; charset=utf-8"
+        self.send(b"reply:" + data, mime, status=201)
 
 
 def run(web, js, call, check, ident, base, root):
@@ -109,6 +119,12 @@ def run(web, js, call, check, ident, base, root):
         row = rows.get(path,{})
         print("Empty",path,row.get("bytes"),row.get("error"))
         check(path, matches(row,b""))
+    def describe(row):
+        sample = app("body",seq=row["seq"],limit=32)
+        print("Sample",row["url"][len(base):],row["bytes"],row["error"],base64.b64decode(sample["base64"]).hex())
+
+    if "compressed" in rows:
+        describe(rows["compressed"])
     check("gzip decoded body", matches(rows.get("compressed",{}),TEXT))
     reqs = web("network_requests")["data"]["requests"]
     hops = [x for x in reqs if x["url"] in [base+"/"+k for k in chain]]
@@ -148,6 +164,10 @@ def run(web, js, call, check, ident, base, root):
     print("Body count",len(batch),"verified",dict(good),"errors",Counter(r["error"] for r in batch))
     check("no missing or duplicate bodies",Counter(keys)==Counter(expected.keys()))
     check("batch hashes and completion",good=={"request":count,"response":count})
+    for row in batch:
+        if row["kind"]=="response":
+            describe(row)
+            break
     config = {"task":"integrity","resource":"Fetch","method":"POST","status":201,
               "event":"Network.requestWillBeSent"}
     events = pages("timeline",url="/batch/",config=config)
@@ -159,32 +179,60 @@ def run(web, js, call, check, ident, base, root):
     check("request list filters",len(web("network_requests",filter="/batch/",method="POST",
                                         status="201")["data"]["requests"])==count)
 
-    check("8 MiB browser response",js("fetch('/large').then(r=>r.arrayBuffer()).then(b=>b.byteLength)")==len(BINARY))
+    fetch("zip-utf8")
+    for start in range(0,count,6):
+        assert js("""Promise.all(Array.from({length:6},async(_,i)=>{
+            const n=START+i,body="payload-"+n+"-中文";
+            const r=await fetch('/utf8/'+n,{method:'POST',body});
+            return await r.text()==='reply:'+body
+        })).then(rows=>rows.every(Boolean))""".replace("START",str(start)))
     time.sleep(1)
-    large = pages("bodies",url="/large")
-    check("8 MiB capture",len(large)==1 and matches(large[0],BINARY))
-    if large:
-        seq = large[0]["seq"]
-        offset, parts = 0, []
-        while offset is not None:
-            part = app("body",seq=seq,offset=offset,limit=524287)
-            data = base64.b64decode(part["base64"])
-            assert part["next"] is None or part["next"]==offset+len(data)>offset
-            parts.append(data)
-            offset = part["next"]
-        check("8 MiB paged bytes",b"".join(parts)==BINARY)
-        check("8 MiB exported bytes",Path(app("body_export",seq=seq)["path"]).read_bytes()==BINARY)
-        check("reject out-of-range offset",denied("body",seq=seq,offset=len(BINARY)+1))
-    for i in range(5):
-        app("record_stop")
-        fetch("off")
-        app("record_start")
-        fetch("headers")
-    time.sleep(.5)
+    check("gzip explicit UTF8",any(matches(x,TEXT) for x in pages("bodies",url="/zip-utf8")))
+    rows8 = pages("bodies",url="/utf8/")
+    valid8 = {(x["url"],x["kind"]) for x in rows8 if matches(x,expected[x["url"].replace("/utf8/","/batch/"),x["kind"]])}
+    print("Explicit UTF8 verified",len(valid8),len(rows8))
+    check("concurrent explicit UTF8",len(valid8)==len(rows8)==count*2)
+    def verify_large(path):
+        length = js("fetch('/"+path+"').then(r=>r.arrayBuffer()).then(b=>b.byteLength)")
+        check(path+" browser size",length==len(BINARY))
+        time.sleep(1)
+        large = pages("bodies",url="/"+path)
+        check(f"{path} 8 MiB capture",len(large)==1 and matches(large[0],BINARY))
+        if large:
+            describe(large[0])
+            seq = large[0]["seq"]
+            offset, parts = 0, []
+            while offset is not None:
+                part = app("body",seq=seq,offset=offset,limit=524287)
+                data = base64.b64decode(part["base64"])
+                assert part["next"] is None or part["next"]==offset+len(data)>offset
+                parts.append(data)
+                offset = part["next"]
+            check(f"{path} 8 MiB paged bytes",b"".join(parts)==BINARY)
+            check(f"{path} 8 MiB exported bytes",Path(app("body_export",seq=seq)["path"]).read_bytes()==BINARY)
+            check("reject out-of-range offset",denied("body",seq=seq,offset=len(BINARY)+1))
+
+    for path in ("large", "paced"):
+        verify_large(path)
+
+    for delay, endpoint in [(0,"off"),(.5,"xhr")]:
+        before = len(pages("bodies",url="/"+endpoint))
+        active = len(pages("bodies",url="/headers"))
+        for i in range(5):
+            app("record_stop")
+            assert fetch(endpoint)==endpoint
+            time.sleep(delay)
+            app("record_start")
+            assert fetch("headers")=="headers"
+            time.sleep(delay)
+        time.sleep(.5)
+        off = len(pages("bodies",url="/"+endpoint))-before
+        on = len(pages("bodies",url="/headers"))-active
+        print("Recording delay, off, on",delay,off,on)
+        check(f"recording off delay {delay}",off==0)
+        check(f"recording on delay {delay}",on==5)
     app("record_stop")
     app("task_stop")
-    check("recording off",not pages("bodies",url="/off"))
-    check("recording resumed",len(pages("bodies",url="/headers"))==5)
     web("close")
     other = app("copy")["id"]
     try:

@@ -285,9 +285,10 @@ export component Monitor inherits Window {
                 background: plus.has-hover ? #d5d9e2 : transparent;
                 opacity: root.profiles.length >= 10 ? 0.45 : 1;
                 Rectangle { y: 0; height: 1px; background: #cfcfd6; }
-                HorizontalLayout { alignment: center; spacing: 8px;
-                    Icon { width: 17px; source: @image-url("art/plus.svg"); }
-                    Label { text: "添加环境"; font-weight: 600; }
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 9px;
+                    Icon { width: 19px; source: @image-url("art/plus.svg"); }
+                    Label { text: "添加环境"; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
                 }
                 plus := TouchArea { enabled: root.ready && !root.saving && root.profiles.length < 10; mouse-cursor: pointer; clicked => { root.create-profile(); } }
             }

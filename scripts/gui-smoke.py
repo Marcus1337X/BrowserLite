@@ -46,28 +46,7 @@ def wait(test, seconds=8):
             return
         assert gui.poll() is None, "Window exited"
         time.sleep(.1)
-    capture()
     raise AssertionError(f"Timeout waiting for {test.__name__} at line {test.__code__.co_firstlineno}")
-
-
-def capture():
-    if windows:
-        subprocess.run(["pwsh", "-NoProfile", "-Command", r"""
-Add-Type -AssemblyName System.Drawing
-Add-Type 'using System; using System.Runtime.InteropServices; public class Capture {
- [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
-}'
-$bmp=[System.Drawing.Bitmap]::new(WIDTH,HEIGHT)
-$g=[System.Drawing.Graphics]::FromImage($bmp)
-$dc=$g.GetHdc()
-[Capture]::PrintWindow([IntPtr]HWND,$dc,3)
-$g.ReleaseHdc($dc)
-$g.Dispose()
-$ms=[System.IO.MemoryStream]::new()
-$bmp.Save($ms,[System.Drawing.Imaging.ImageFormat]::Png)
-$b=[Convert]::ToBase64String($ms.ToArray())
-for($i=0; $i -lt $b.Length; $i+=4000){Write-Output ("CAPTURE "+$b.Substring($i,[Math]::Min(4000,$b.Length-$i)))}
-""".replace("WIDTH",str(rect.right)).replace("HEIGHT",str(rect.bottom)).replace("HWND",str(hwnd.value))])
 
 
 def click(x, y, right=False):
@@ -96,6 +75,12 @@ class Fixture(BaseHTTPRequestHandler):
     resume = threading.Event()
 
     def do_GET(self):
+        if self.path == "/profile":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<!doctype html><title>GUI session</title>")
+            return
         direct = self.path == "/exit-test"
         if not direct and self.path != f"http://127.0.0.1:{self.server.server_port}/exit-test":
             return self.send_error(403)
@@ -225,7 +210,6 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             click(80, row, True)
             click(122, row + 60)
             time.sleep(.65)
-            capture()
             Fixture.good = False
             previous = Fixture.checks
             click(mid + 166, height/2 + 194)
@@ -304,7 +288,23 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             attached = tool("agent_browser_snapshot", session=str(ident))
             assert not attached.get("isError"), attached
             assert gui_running()
-            assert not call("fingerprint_refresh", id=ident).get("isError")
+            # about:blank can omit deviceMemory. An incomplete observation must
+            # leave the saved measurements intact until a secure page is open.
+            blank = call("fingerprint_refresh", id=ident)
+            if blank.get("isError"):
+                print("Blank page:", blank["content"][0]["text"])
+                assert "未取得完整系统和硬件信息" in blank["content"][0]["text"], blank
+                with sqlite3.connect(db) as conn:
+                    saved = conn.execute("SELECT report FROM exit_info WHERE env=?", (ident,)).fetchone()
+                assert json.loads(saved[0])["observed"]["memory"] == measured["memory"]
+            opened = tool("agent_browser_open", session=str(ident),
+                          url=f"http://127.0.0.1:{server.server_port}/profile")
+            assert not opened.get("isError"), opened
+            refreshed = call("fingerprint_refresh", id=ident)
+            assert not refreshed.get("isError"), refreshed
+            actual = json.loads(refreshed["content"][0]["text"])["network"]["observed"]
+            assert actual["memory"] == measured["memory"] and actual["cores"] == measured["cores"]
+            print("GUI session measurements on loopback passed")
             mcp.stdin.close()
             mcp.wait(timeout=12)
             assert gui_running()

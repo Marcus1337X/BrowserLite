@@ -80,8 +80,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             i += 1;
             match i {
                 1 => ui.set_selection(0),
-                2 => ui.set_page(1),
-                3 => ui.set_page(2),
+                2 => ui.set_page(2),
+                3 => ui.set_page(3),
                 4 => {
                     ui.set_page(0);
                     ui.set_dialog(1);

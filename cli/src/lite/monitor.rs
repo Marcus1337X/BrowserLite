@@ -3,6 +3,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc, sync::mpsc, time::Duration};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 slint::include_modules!();
+mod preview;
 
 fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
@@ -429,6 +430,7 @@ fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
 }
 pub fn gui() -> Result<()> {
     let ui = Monitor::new()?;
+    let preview = preview::install(&ui);
     let exe = env::current_exe()?;
     let weak = ui.as_weak();
     ui.on_move_by(move |x, y| {
@@ -649,6 +651,7 @@ pub fn gui() -> Result<()> {
         slint::TimerMode::Repeated,
         Duration::from_millis(180),
         move || {
+            preview();
             let Ok((result, selected, saved)) = updates.try_recv() else {
                 return;
             };

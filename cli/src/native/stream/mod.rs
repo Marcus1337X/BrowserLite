@@ -4,6 +4,7 @@ mod dashboard;
 mod discovery;
 mod http;
 pub(crate) mod origin;
+mod preview;
 mod websocket;
 
 use crate::native::bidi::stream::FirefoxLive;
@@ -964,6 +965,44 @@ mod tests {
                 .await
                 .expect("client connect");
         ws
+    }
+
+    #[tokio::test]
+    async fn preview_is_session_scoped_and_never_starts_screencasting() {
+        let (server, _slot) = StreamServer::start_without_client(
+            0,
+            "123456".to_string(),
+            true,
+            Arc::new(IdleActivity::new()),
+        )
+        .await
+        .unwrap();
+        let url = format!("ws://127.0.0.1:{}/preview", server.port());
+        let wrong = tokio_tungstenite::connect_async(format!("{url}/654321")).await;
+        assert!(matches!(
+            wrong,
+            Err(tokio_tungstenite::tungstenite::Error::Http(r)) if r.status() == 404
+        ));
+        assert!(!server.has_clients().await);
+        let (mut ws, response) = tokio_tungstenite::connect_async(format!("{url}/123456"))
+            .await
+            .unwrap();
+        assert!(response.headers().contains_key("x-browserlite-preview"));
+        ws.send(Message::Text("small".into())).await.unwrap();
+        // No browser attached: an empty snapshot, no dashboard status or tabs.
+        let reply = tokio::time::timeout(Duration::from_secs(2), ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply, Message::Text(String::new()));
+        assert!(!server.has_clients().await);
+        ws.send(Message::Text("input_mouse".into())).await.unwrap();
+        let closed = tokio::time::timeout(Duration::from_secs(2), ws.next())
+            .await
+            .unwrap();
+        assert!(!matches!(closed, Some(Ok(Message::Text(_)))));
+        server.shutdown().await;
     }
 
     /// Read until a "frame" arrives, skipping status and tabs. Timed out so a

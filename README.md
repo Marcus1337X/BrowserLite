@@ -20,6 +20,8 @@ args = ["--mcp"]
 
 ## 环境面板
 
+在「环境」中选中正在运行的环境，再进入「画面」只读查看当前网页。小屏随窗口缩放，单击全屏，再次单击恢复。预览约每 2 秒取一张图，切走或最小化即停止。画面相同则跳过解码和重绘，不写入磁盘。
+
 ![BrowserLite 环境列表](docs/monitor/environments.png)
 
 [欢迎页](docs/monitor/overview.png) · [MCP 连接](docs/monitor/clients.png) · [操作日志](docs/monitor/logs.png) · [小窗口](docs/monitor/compact.png) · [配置代理](docs/monitor/proxy.png)

@@ -389,6 +389,7 @@ async fn handle_connection(
         handle_ws_client(
             stream,
             addr,
+            &session_name,
             initial_config,
             frame_rx,
             frame_watch,
@@ -429,6 +430,7 @@ async fn handle_connection(
 async fn handle_ws_client(
     stream: TcpStream,
     _addr: SocketAddr,
+    session_name: &str,
     initial_config: ClientConfig,
     mut broadcast_rx: broadcast::Receiver<String>,
     mut frame_watch: watch::Receiver<Option<Arc<StreamFrame>>>,
@@ -446,9 +448,10 @@ async fn handle_ws_client(
     recording: Arc<Mutex<bool>>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
+    let mut preview = false;
     let callback =
         |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
-         resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+         mut resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
             let origin = req
                 .headers()
                 .get("origin")
@@ -467,6 +470,18 @@ async fn handle_ws_client(
                 *reject.status_mut() = tokio_tungstenite::tungstenite::http::StatusCode::FORBIDDEN;
                 return Err(reject);
             }
+            if let Some(id) = req.uri().path().strip_prefix("/preview/") {
+                if id != session_name {
+                    let mut reject =
+                        tokio_tungstenite::tungstenite::handshake::server::ErrorResponse::new(None);
+                    *reject.status_mut() =
+                        tokio_tungstenite::tungstenite::http::StatusCode::NOT_FOUND;
+                    return Err(reject);
+                }
+                preview = true;
+                resp.headers_mut()
+                    .insert("x-browserlite-preview", "1".parse().unwrap());
+            }
             Ok(resp)
         };
 
@@ -474,6 +489,13 @@ async fn handle_ws_client(
         Ok(ws) => ws,
         Err(_) => return,
     };
+
+    if preview {
+        // Keep snapshots outside the dashboard count: registering a viewer
+        // there would enable continuous Page.startScreencast and remote input.
+        super::preview::serve(ws_stream, client_slot, cdp_session_id, shutdown_rx).await;
+        return;
+    }
 
     {
         let mut count = client_count.lock().await;

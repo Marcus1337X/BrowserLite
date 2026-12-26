@@ -1,0 +1,142 @@
+"""Exercise the packaged desktop in an isolated Windows Actions directory."""
+import ctypes
+from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+
+exe = Path(sys.argv[1]).resolve()
+db = exe.parent / "data/browser.db"
+assert os.environ.get("GITHUB_ACTIONS") == "true" and not db.exists()
+user = ctypes.WinDLL("user32", use_last_error=True)
+user.SetProcessDPIAware()
+enum = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+windows = []
+
+
+@enum
+def inspect(hwnd, _):
+    pid = wintypes.DWORD()
+    user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value == gui.pid:
+        title = ctypes.create_unicode_buffer(256)
+        user.GetWindowTextW(hwnd, title, 256)
+        if "就绪" in title.value:
+            windows.append(hwnd)
+    return True
+
+
+def ready():
+    user.EnumWindows(inspect, 0)
+    return windows
+
+
+def wait(test, seconds=8):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if test():
+            return
+        assert gui.poll() is None, "Window exited"
+        time.sleep(.1)
+    raise AssertionError(f"Timeout waiting for {test.__name__} at line {test.__code__.co_firstlineno}")
+
+
+def click(x, y, right=False):
+    point = round(y * scale) << 16 | round(x * scale)
+    for message, flags in [(0x200, 0), (0x204 if right else 0x201, 2 if right else 1),
+                           (0x205 if right else 0x202, 0)]:
+        assert user.PostMessageW(hwnd, message, flags, point)
+        time.sleep(.12)
+
+
+def envs():
+    with sqlite3.connect(db) as conn:
+        return [(i, json.loads(c)) for i, c in conn.execute("SELECT id,cfg FROM env WHERE cfg IS NOT NULL")]
+
+
+class Fixture(BaseHTTPRequestHandler):
+    good = True
+
+    def do_GET(self):
+        # A direct request to this host must never succeed during proxy verification.
+        if self.path != f"http://127.0.0.1:{self.server.server_port}/exit-test":
+            return self.send_error(403)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(dict(ip="203.0.113.42" if self.good else "invalid",
+                                         timezone="Asia/Tokyo", country_code="JP")).encode())
+
+
+def call(action, **args):
+    msg = dict(jsonrpc="2.0", id=1, method="tools/call",
+               params=dict(name="browserlite", arguments=dict(action=action, **args)))
+    mcp.stdin.write(json.dumps(msg) + "\n")
+    mcp.stdin.flush()
+    return json.loads(mcp.stdout.readline())["result"]
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    os.environ["BROWSERLITE_TEST_PORT"] = str(server.server_port)
+    gui = subprocess.Popen([exe, "--gui"])
+    try:
+        wait(ready, 70)
+        assert not envs()
+        hwnd = wintypes.HWND(windows[0])
+        rect = wintypes.RECT()
+        assert user.GetClientRect(hwnd, ctypes.byref(rect))
+        scale = user.GetDpiForWindow(hwnd)/96
+        width, height = rect.right/scale, rect.bottom/scale
+        bar = max(48, min(67, height*.0854))
+        row = max(48, min(62, height*.0792)) + bar + 30
+        mid = width/2
+        print("Ready", width, height, scale)
+        click(90, height - bar * 1.5)
+        click(mid + 165, height/2 + 144)
+        wait(lambda: len(envs()) == 1)
+        ident, env = envs()[0]
+        assert env["name"] == "环境 01" and env["seed"] and "region" not in env
+        print("Empty start and create passed")
+        click(80, row, True)
+        click(122, row + 22)
+        click(mid + 176, height/2)
+        click(mid + 165, height/2 + 144)
+        wait(lambda: envs()[0][1]["seed"] != env["seed"])
+        assert envs()[0][0] == ident
+        print("Right-click edit, seed refresh and stable ID passed")
+        with subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              encoding="utf8") as mcp:
+            proxy = f"http://127.0.0.1:{server.server_port}"
+            result = call("edit", id=ident, config={"proxy": proxy})
+            assert not result.get("isError"), result
+            assert envs()[0][1]["proxy"] == proxy
+            Fixture.good = False
+            result = call("edit", id=ident, config={"proxy": proxy, "name": "invalid"})
+            assert result.get("isError") and envs()[0][1]["name"] == env["name"]
+            result = call("edit", id=ident, config={"proxy": "http://127.0.0.1:1"})
+            assert result.get("isError") and envs()[0][1]["proxy"] == proxy
+            report = json.loads(call("network_test", id=ident)["content"][0]["text"])["network"]
+            assert report["ip"] == "203.0.113.42" and report["language"] == "ja-JP"
+            assert report["timezone"] == "Asia/Tokyo" and report["region"] == "JP"
+            print("Verified proxy exit and rollback on invalid IP or unavailable proxy")
+            mcp.stdin.close()
+            mcp.wait(timeout=12)
+        click(80, row, True)
+        click(122, row + 96)
+        click(mid + 65, height/2 + 41)
+        wait(lambda: not envs())
+        print("Confirm removal and empty list passed")
+    finally:
+        if windows:
+            user.PostMessageW(wintypes.HWND(windows[0]), 0x10, 0, 0)
+        else:
+            gui.terminate()
+        gui.wait(timeout=10)
+        server.shutdown()
+    assert gui.returncode == 0

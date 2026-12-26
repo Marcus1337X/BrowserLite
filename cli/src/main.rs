@@ -1970,6 +1970,19 @@ fn main() {
     env::remove_var("AGENT_BROWSER_EXTENSIONS");
     env::set_var("AGENT_BROWSER_PLUGINS", "[]");
     env::remove_var("AGENT_BROWSER_DASHBOARD");
+    // A managed browser persists its own profile. Never restore, save or expire
+    // state in the upstream CLI's shared directory, including in the daemon.
+    if lite::enabled() || env::var_os("BROWSERLITE_ENV").is_some() {
+        for key in [
+            "AGENT_BROWSER_NAMESPACE", "AGENT_BROWSER_STATE", "AGENT_BROWSER_STATE_EXPIRE_DAYS",
+            "AGENT_BROWSER_SESSION_NAME", "AGENT_BROWSER_RESTORE", "AGENT_BROWSER_RESTORE_SAVE",
+            "AGENT_BROWSER_RESTORE_CHECK_URL", "AGENT_BROWSER_RESTORE_CHECK_TEXT",
+            "AGENT_BROWSER_RESTORE_CHECK_FN", "AGENT_BROWSER_CDP", "AGENT_BROWSER_AUTO_CONNECT",
+            "AGENT_BROWSER_PROVIDER",
+        ] {
+            env::remove_var(key);
+        }
+    }
     if env::args_os().nth(1).is_some_and(|x| x == "--prepare") {
         if let Err(e) = lite::bundle::prepare() {
             println!("{e}");
@@ -2065,6 +2078,21 @@ fn main() {
     let mut flags = parse_flags(&args);
     flags.extensions.clear();
     flags.plugins.clear();
+    if lite::enabled() || env::var_os("BROWSERLITE_ENV").is_some() {
+        flags.state = None;
+        flags.session_name = None;
+        flags.namespace = None;
+        flags.restore = None;
+        flags.restore_uses_session = false;
+        flags.restore_save = None;
+        flags.restore_check_url = None;
+        flags.restore_check_text = None;
+        flags.restore_check_fn = None;
+        flags.cdp = None;
+        flags.cdp_headers = None;
+        flags.auto_connect = false;
+        flags.provider = None;
+    }
     if lite::enabled() {
         flags.args = None;
     }
@@ -2077,7 +2105,10 @@ fn main() {
     let mut clean = clean_args(&args);
     if flags.cli_extensions
         || clean.first().is_some_and(|cmd| {
-            mcp::removed_command(cmd) || (cmd == "mcp" && !lite::enabled())
+            mcp::removed_command(cmd)
+                || (cmd == "mcp" && !lite::enabled())
+                || (cmd == "session" && clean.get(1).is_none_or(|v| v != "info"))
+                || (cmd == "get" && clean.get(1).is_some_and(|v| v == "cdp-url"))
         })
     {
         eprintln!("Unsupported BrowserLite command or extension. Use --mcp for BrowserLite MCP.");

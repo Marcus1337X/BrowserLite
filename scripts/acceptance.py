@@ -181,6 +181,11 @@ def app(action, **args):
     return tool("browserlite",action=action,**args)
 
 
+def environment_config(env_id=None):
+    return next(e["config"] for e in app("list")["environments"]
+                if (e["default"] if env_id is None else e["id"]==env_id))
+
+
 def web(name, **args):
     return tool("agent_browser_"+name,**args)
 
@@ -259,19 +264,23 @@ def browser():
             for entry in page["tools"]:
                 assert entry["name"] not in names
                 names.add(entry["name"])
-                assert "capture" not in entry["inputSchema"].get("properties",{})
+                if entry["name"].startswith("agent_browser_"):
+                    keys=entry["inputSchema"].get("properties",{})
+                    assert not {"restore","capture","namespace","extraArgs"}.intersection(keys)
             if "nextCursor" not in page:
                 break
             params={"cursor":page["nextCursor"]}
         assert {"browserlite","browserlite_debug","agent_browser_set_headers",
-                "agent_browser_react_tree","agent_browser_webmcp_list"} <= names
+                "agent_browser_react_tree","agent_browser_webmcp_list","agent_browser_session_info"} <= names
         assert not any(n.startswith(("agent_browser_auth_","agent_browser_record_",
-                                     "agent_browser_flow_")) for n in names)
+                                     "agent_browser_flow_","agent_browser_state_")) for n in names)
         for suffix in ("set_geo","set_device","device","set_viewport",
                        "plugin_add","plugin_list","plugin_show","plugin_run",
                        "dashboard_start","dashboard_stop","skills_list","skills_get","skills_path",
                        "stream_enable","stream_disable","stream_status","pip","pip_stop",
-                       "chat","install","upgrade","doctor","profiles","connect"):
+                       "chat","install","upgrade","doctor","profiles","connect",
+                       "tools_profiles","session_id","session","session_list","inspect",
+                       "remove_init_script","get_cdp_url"):
             assert "agent_browser_"+suffix not in names
         print("BrowserLite MCP tool count",len(names))
     check("MCP tool scope and pagination",tool_surface)
@@ -289,29 +298,29 @@ def browser():
         original=initial["environments"][0]["id"]
         custom=dict(mode="custom",seed=42,name="环境 A",group="测试",cores=2,width=960,height=640)
         a=app("create",config=custom)["id"]
-        cfg=app("export",id=a)
+        cfg=environment_config(a)
         assert all(cfg[k]==v for k,v in custom.items())
+        b=app("copy",id=a)["id"]
         app("delete",id=a)
-        b=app("import",config=cfg)["id"]
         assert 100000<=b<=999999 and b not in (a,original)
-        assert app("export",id=b)==cfg
+        assert environment_config(b)==cfg
         app("default",id=b)
         try:
-            assert app("export")==cfg
+            assert environment_config()==cfg
             assert app("edit",config={"name":"改名"})["id"]==b
             app("regenerate")
-            fresh=app("export")
+            fresh=environment_config()
             assert fresh["mode"]=="random" and fresh["seed"] and fresh["name"]=="改名"
             assert fresh["group"]=="测试" and fresh["cores"]==2
         finally:
             app("default",id=original)
             app("delete",id=b)
-        try:
-            app("kernel_remove",version="159.0.8154.58")
-        except RuntimeError as e:
-            assert "内置内核不可移除" in str(e)
-        else:
-            raise AssertionError("bundled kernel removed")
+        for action in ("import","export","kernel_import","kernel_remove","seed_generate"):
+            assert rpc("tools/call",dict(name="browserlite",arguments={"action":action})).get("isError"),action
+        for action in ("edit","copy","create"):
+            args=dict(action=action,config={"kernel":"159.0.8154.58.1"})
+            assert rpc("tools/call",dict(name="browserlite",arguments=args)).get("isError"),action
+        assert environment_config()["kernel"]=="159.0.8154.58"
     check("environment lifecycle, default settings and kernel protection",settings)
 
     check("memory MCP idle",lambda:memory("idle"))
@@ -389,7 +398,7 @@ def browser():
                 return handles
             eventually(visible,35)
             samples=memory("monitor + MCP + page",window)
-            before=app("export")
+            before=environment_config()
             hwnd=wintypes.HWND(handles[0])
             rect=wintypes.RECT()
             assert user.GetClientRect(hwnd,ctypes.byref(rect))
@@ -405,7 +414,7 @@ def browser():
             click(120,row+22)
             click(width/2+177,height/2+25)
             click(width/2+167,height/2+119)
-            eventually(lambda:app("export")["seed"]!=before["seed"])
+            eventually(lambda:environment_config()["seed"]!=before["seed"])
             changed=app("list")["environments"][0]
             assert changed["pendingRestart"] and "observed" not in changed["network"]
             user.PostMessageW(wintypes.HWND(handles[0]),0x10,0,0)
@@ -600,6 +609,11 @@ def browser():
         eventually(lambda:js("!localStorage.getItem('fixture') && !document.cookie.includes('fixture=')"))
         previous=js("[innerWidth,innerHeight]")
         for name,args in [
+            ("agent_browser_state_list",{}),
+            ("agent_browser_get_cdp_url",{}),
+            ("agent_browser_open",dict(restore="shared")),
+            ("agent_browser_batch",dict(commands=[["state","list"]])),
+            ("agent_browser_batch",dict(commands=[["get","cdp-url"]])),
             ("agent_browser_plugin_list",{}),
             ("agent_browser_skills_list",{}),
             ("agent_browser_batch",dict(commands=[["plugins","list"]])),
@@ -645,7 +659,7 @@ def browser():
         rejected("settings",config={"maxSessions":2})
         a=app("create",config={"name":"A","mode":"random"})["id"]
         b=app("copy",id=a,config={"name":"B"})["id"]
-        assert app("export",id=a)["seed"]!=app("export",id=b)["seed"]
+        assert environment_config(a)["seed"]!=environment_config(b)["seed"]
         assert app("network_test",id=b)["network"] is None
         endpoint={a:"/tiny-text",b:"/tiny-binary"}
         bodies={}
@@ -838,29 +852,15 @@ def recovery():
 
 def interoperability():
     from haralyzer import HarParser
-    import shutil
-    app("list")
-    # Reuse the verified archive under a test-only alias; no second download.
-    archive=exe.parent/"copy.zip"
-    alias="159.0.8154.58.1"
-    with exe.open("rb") as source, archive.open("wb") as output:
-        source.seek(-220992504,2)
-        shutil.copyfileobj(source,output)
-    try:
-        with archive.open("rb") as source:
-            assert hashlib.file_digest(source,"sha256").hexdigest()=="448943ebdc6ab4bcfa8b4b44330a3de37ade285bd23427c70ac8f58884e7dc23"
-        assert alias in app("kernel_import",path=str(archive),version=alias)["kernels"]
-    finally:
-        archive.unlink()
-    original=app("export")
-    app("edit",config={"kernel":alias})
+    original=environment_config()
     web("open",url="about:blank")
     try:
-        assert any(alias in Path(p.exe()).parts for p in tracked())
-        app("edit",config={"kernel":original["kernel"]})
-        assert app("list")["environments"][0]["pendingRestart"]
+        assert any(original["kernel"] in Path(p.exe()).parts for p in tracked())
+        size=960 if original.get("width")!=960 else 1024
+        app("edit",config={"width":size,"height":640})
+        assert next(e for e in app("list")["environments"] if e["default"])["pendingRestart"]
         app("restart",url="about:blank")
-        assert not app("list")["environments"][0]["pendingRestart"]
+        assert not next(e for e in app("list")["environments"] if e["default"])["pendingRestart"]
         assert any(original["kernel"] in Path(p.exe()).parts for p in tracked())
         target=exe.parent/"verification.har"
         web("network_har_start")
@@ -875,7 +875,7 @@ def interoperability():
         assert any(h["name"].lower()=="content-type" and "text/html" in h["value"] for h in entry["response"]["headers"])
     finally:
         web("close")
-    assert alias not in app("kernel_remove",version=alias)["kernels"]
+        app("edit",config={k:original.get(k) for k in ("width","height")})
     return {"har":parsed.har_data["version"],"kernel":original["kernel"]}
 
 
@@ -980,7 +980,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
         elif suite=="recovery":
             check("forced termination, partial data and environment recovery",recovery)
         elif suite=="interop":
-            check("kernel import, switch, restart, removal and external HAR parsing",interoperability)
+            check("bundled kernel, viewport restart and external HAR parsing",interoperability)
         elif suite=="sustained":
             check("60 navigations and default five-minute idle release",sustained)
         elif suite=="cycles":

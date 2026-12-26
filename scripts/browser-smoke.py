@@ -38,7 +38,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     har = exe.parent / "data" / "mcp.har"
     commands = [
         ("browserlite", dict(action="list")),
-        ("browserlite", dict(action="export")),
+        ("agent_browser_state_list", {}),
         ("agent_browser_open", dict(url="about:blank")),
         ("agent_browser_network_har_start", {}),
         ("agent_browser_open", dict(url=url)),
@@ -53,8 +53,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
         ("browserlite", dict(action="proxy_parse", config={"proxy":"localhost:3128"})),
         ("browserlite", dict(action="proxy_test", config={"proxy":url})),
         ("browserlite", dict(action="network_refresh")),
-        ("browserlite", dict(action="seed_generate")),
-        ("browserlite", dict(action="export")),
+        ("browserlite", dict(action="regenerate")),
+        ("browserlite", dict(action="list")),
     ]
     lines = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
                              params=dict(name=name, arguments=args)))
@@ -65,8 +65,11 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     replies = [json.loads(line) for line in result.stdout.splitlines()]
     assert len(replies) == len(commands), result.stderr
     for i, reply in enumerate(replies, 1):
-        assert reply["id"] == i and "result" in reply and not reply["result"].get("isError"), reply
-    initial = json.loads(replies[1]["result"]["content"][0]["text"])
+        assert reply["id"] == i and "result" in reply, reply
+        assert bool(reply["result"].get("isError")) == (i == 2), reply
+    def selected(state):
+        return next(e["config"] for e in state["environments"] if e["default"])
+    initial = selected(json.loads(replies[0]["result"]["content"][0]["text"]))
     assert initial["kernel"] == version and initial["seed"] > 0
     assert "Ready" in str(replies[5])
     def payload(index):
@@ -78,7 +81,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     assert payload(12)["protocol"] == "socks5"
     assert payload(13)["ip"] == "203.0.113.42"
     assert payload(14)["network"]["observed"]["cores"] > 0
-    assert payload(15)["seed"] != initial["seed"] and payload(16) == initial
+    updated = selected(payload(16))
+    assert updated["seed"] != initial["seed"] and selected(payload(15)["state"]) == updated
     print("MCP status, network, fingerprint, proxy and seed operations passed")
     pixel = payload(7)["result"]["value"]
     verify_pixel(pixel)
@@ -103,7 +107,6 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     print("CLI navigation, snapshot, HAR and close passed")
     db = exe.parent / "data" / "browser.db"
     with sqlite3.connect(db) as conn:
-        conn.execute("DELETE FROM migrations WHERE name='chromix-159'")
         ident, original = conn.execute("SELECT id,cfg FROM env WHERE selected=1").fetchone()
         conf = json.loads(original)
         conf["kernel"]="150.0.7871.186"

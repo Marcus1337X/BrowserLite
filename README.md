@@ -16,7 +16,7 @@ args = ["--mcp"]
 
 发布版 EXE 内置 [Chromix 159.0.8154.58](https://github.com/xiaozhou26/Chromix/releases/tag/v159.0.8154.58)。首次双击或首次调用 MCP 工具时，程序自动校验、解压到 data/kernels，不自动创建环境。首次使用请点击“添加环境”，或通过 MCP 创建。第一个环境成为 MCP 默认环境。无需另外下载内核。后续启动复用原目录。请保留 data 目录以保留环境数据。
 
-使用 agent_browser_open 导航，其他环境通过 session 传入六位编号字符串。使用 agent_browser_close 关闭。通过 list 查看配置，edit 修改配置，copy 复制配置到新编号，default 切换默认，log 获取操作序号，replay 的 steps 传入操作序号数组。回放会重复实际网页操作。export 与 import 仅传递配置，不包含浏览器数据。
+使用 agent_browser_open 导航，其他环境通过 session 传入六位编号字符串。使用 agent_browser_close 关闭。通过 list 查看配置，edit 修改配置，copy 复制配置到新编号，default 切换默认，log 获取操作序号，replay 的 steps 传入操作序号数组。回放会重复实际网页操作。复制环境会创建独立的用户目录，不复制登录状态。
 
 ## 环境面板
 
@@ -34,7 +34,7 @@ args = ["--mcp"]
 
 右键环境可以编辑、配置代理或删除。创建环境时检测本机出口 IP，离线时允许创建，下一次启动浏览器时重新检测。地区、语言、时区跟随实际出口，不提供手动设置。代理支持 HTTP、HTTPS 和 SOCKS5，省略协议时默认 SOCKS5。保存代理或恢复直连时，程序通过系统自带的 curl.exe 检测出口 IP。失败时保留原配置，运行中的环境重启后使用新配置。代理检测只验证检测请求，内核的代理认证能力可能不同。
 
-升级时会将旧内置版本 150.0.7871.186 的绑定一次性迁至 Chromix 159.0.8154.58，保留编号、种子、用户目录和其他手动绑定。首次打开旧环境前建议备份 data，Chromium 大版本升级后不保证旧版能读取更新的目录。相同种子在不同内核之间不保证产生相同指纹。默认模式使用 Chromix 原生模式，随机和自定义模式固定种子。
+升级时全部环境统一使用内置 Chromix，保留编号、种子和用户目录。原先手动绑定的内核将不再使用，旧内核文件保留。首次打开旧环境前建议备份 data，Chromium 大版本升级后不保证旧版能读取更新的目录。相同种子在不同内核之间不保证产生相同指纹。默认模式使用 Chromix 原生模式，随机和自定义模式固定种子。
 
 最多创建 10 个环境，同一数据目录同时只允许一个环境运行。切换前先关闭当前环境。各环境使用独立的 Chromium 用户目录。复制随机环境会生成新种子，复制自定义环境会保留自定义配置。浏览器数据、请求正文、事件、任务、流程和工具回放按编号区分。管理面板和本地文件可访问所有环境，不能作为不同 Windows 用户间的权限隔离。
 
@@ -50,7 +50,7 @@ args = ["--mcp"]
 
 环境启动时，浏览器通过自身网络访问 [ipwho.is](https://ipwhois.io/documentation) 的 HTTPS JSON 接口。检测请求禁用凭据与缓存，服务方会看到该请求的出口 IP。仅打开面板不会触发网络检测。浏览器进程内复用最近一次检测结果，切换代理后用 restart 重启环境。分流或轮换代理可能让其他网站看到不同出口。
 
-语言依据返回的国家代码，由 ICU 的 CLDR 地区数据推断，时区取服务返回的 IANA 标识。IP 提供地区估计，无法推断个人语言偏好。检测超时或失败会显示原因，沿用内核默认值，不会改走另一条直连线路重试。自动检测不修改 Windows 设置，不授予网页定位权限。旧环境的 language、locale、timezone 配置在首次准备时移除，创建、导入和编辑不再接受这些字段。
+语言依据返回的国家代码，由 ICU 的 CLDR 地区数据推断，时区取服务返回的 IANA 标识。IP 提供地区估计，无法推断个人语言偏好。检测超时或失败会显示原因，沿用内核默认值，不会改走另一条直连线路重试。自动检测不修改 Windows 设置，不授予网页定位权限。旧环境的 language、locale、timezone 配置在首次准备时移除，创建、复制和编辑不再接受这些字段。
 
 环境打开后，使用 browserlite 的 `{"action":"network_test"}` 查看 network 最近检测结果与 observed 当前页面实际读取的语言和时区。可通过 id 指定环境。当前客户端没有打开对应浏览器时 observed 为 null。需要主动检测时调用 `network_refresh`。
 
@@ -66,14 +66,14 @@ args = ["--mcp"]
 
 ## 工具和任务
 
-- `browserlite` 支持环境与内核管理、任务、流程和记录。工具参数中的 id 是六位数字。其他浏览器工具的 session 是六位字符串。不提供编号时使用默认环境。
-- `{"action":"create"}` 自动分配名称和随机种子，采集完成才保存。可指定 config.name、mode、seed、kernel、proxy 等。已有环境运行时请先关闭，复制和导入仍保留原流程。
-- `{"action":"seed_generate"}` 只返回新种子。用 edit 写入 config.seed，或直接调用 regenerate 随机更换已保存的种子。需要重新采集时调用 fingerprint_refresh。
+- `browserlite` 支持环境管理、任务、流程和记录。工具参数中的 id 是六位数字。其他浏览器工具的 session 是六位字符串。不提供编号时使用默认环境。
+- `{"action":"create"}` 自动分配名称和随机种子，采集完成才保存。可指定 config.name、mode、seed、proxy 等。已有环境运行时请先关闭。
+- 用 edit 写入 config.seed，或调用 regenerate 随机更换已保存的种子。需要重新采集时调用 fingerprint_refresh。
 - `{"action":"proxy_parse","config":{"proxy":"127.0.0.1:1080"}}` 只解析地址，返回协议、主机、端口、账号、密码及规范化地址。返回值可能含凭据。将 action 改为 `proxy_test` 可检测出口而不保存，传 `{"config":{"proxy":null}}` 测试直连。edit 保存或清除代理时会再次检测。
 - `{"action":"network_refresh","id":123456}` 重新检测并保存出口。环境停止时使用已配置的代理或直连，运行时通过当前浏览器检测，更新当前标签页及后续新标签页的语言和时区。其他已打开的标签页如需统一更新，请重启环境。
 - `{"action":"fingerprint_refresh","id":123456}` 重新采集并保存常规参数，不改变种子。环境停止时独占临时内核，运行时读取当前页。两个刷新操作均要求运行中的环境属于当前客户端且没有待重启配置。读取失败时保留已有观测值。
 - `{"action":"status"}` 返回 CPU、内存、数据目录占用、客户端列表、环境数量和运行中的环境概况。磁盘占用缓存 60 秒。无需打开 GUI。桌面窗口、预览缩放、选择环境和复制按钮由用户控制，MCP 的 default 只影响工具调用。
-- `{"action":"restart","url":"about:blank"}` 关闭并重新打开环境。运行时编辑配置会标记 pendingRestart，待下次启动生效。regenerate 更换指纹种子，保留其他配置。更换内核时通过 kernel_import 导入受信 ZIP，再用 edit 设置 config.kernel。内置版本不可移除。
+- `{"action":"restart","url":"about:blank"}` 关闭并重新打开环境。运行时编辑配置会标记 pendingRestart，待下次启动生效。regenerate 更换指纹种子，保留其他配置。内置版本不可移除。
 - `{"action":"settings","config":{"maxSessions":1,"idleMs":300000,"pageSize":50,"previewBytes":65536,"warningBytes":268435456}}` 调整资源设置。maxSessions 固定为 1，其他值会被拒绝。空闲时长在实例启动时传递给驱动。录制、调试或活动任务会阻止空闲关闭。
 - task_start 和 task_stop 标记任务范围。task_start 要求 name。使用 `{"action":"flow_save","name":"填写表单","steps":[3,4]}` 保存操作日志中的步骤，再用 `{"action":"replay","name":"填写表单"}` 执行。flows 列出已保存的流程。
 - record_start 开始记录，record_stop 停止接收新请求。对文件上传，须在启动浏览器前开始记录，以便内核初始化时安装 Blob 读取逻辑。已打开的环境请在开始记录后 restart。用 clear_records 清除已关闭环境的事件和正文。
@@ -86,7 +86,7 @@ args = ["--mcp"]
 ### MCP 工具范围
 
 - 用 `{"action":"edit","id":123456,"config":{"width":1280,"height":720}}` 设置启动尺寸。宽高须成对填写正整数，同时设为 null 恢复默认。运行时修改需要重启环境。预览缩放不影响环境尺寸。
-- BrowserLite MCP 不提供手动定位、设备模拟、独立视口覆盖、视频录屏和账号密码库。仍支持请求头、临时 HTTP 认证、Cookie、登录状态、React 调试和 WebMCP。
+- BrowserLite MCP 不提供手动定位、设备模拟、独立视口覆盖、视频录屏和账号密码库。仍支持请求头、临时 HTTP 认证、Cookie、React 调试和 WebMCP。登录状态保存在各环境独立的用户目录，MCP 不提供共享状态文件的保存、恢复或清理。
 - 环境不加载 Agent Browser 插件或 Chrome 扩展。MCP 不提供 Dashboard、Skills、画中画、独立推流、聊天、上游安装与诊断、外部 Chrome 配置枚举或连接。只读预览仍从 GUI 的「画面」进入。
 - 流程统一使用当前环境的 log、flow_save、flows 和 replay。上游实验性流程文件不会自动转换，旧文件仍保留。批量命令和历史步骤回放同样受工具范围限制。
 

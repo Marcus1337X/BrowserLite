@@ -48,10 +48,10 @@ fn db(dir: &Path) -> Result<Connection> {
 }
 
 pub fn schema() -> Value {
-    json!({"name":"browserlite","description":"Manage persistent environments. Create an environment before first use. Up to 10 environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; use network_refresh for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) collects before publishing, defaults to a numbered name and random seed, requires the browser slot. proxy_parse returns parsed config.proxy including credentials. proxy_test checks config.proxy without saving (null for direct). seed_generate returns a new seed without saving. network_refresh rechecks the exit. fingerprint_refresh collects and saves observations. status returns resources, clients and running environment without GUI control. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log and replay are scoped to the selected environment. Only one environment may run at once. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
- "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","network_test","proxy_parse","proxy_test","seed_generate","network_refresh","fingerprint_refresh","status","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
- "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,width,height,scale,proxy"},
- "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
+    json!({"name":"browserlite","description":"Manage persistent environments. Create an environment before first use. Up to 10 environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; use network_refresh for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) collects before publishing, defaults to a numbered name and random seed, requires the browser slot. proxy_parse returns parsed config.proxy including credentials. proxy_test checks config.proxy without saving (null for direct). regenerate replaces the saved fingerprint seed. network_refresh rechecks the exit. fingerprint_refresh collects and saves observations. status returns resources, clients and running environment without GUI control. restart reopens the selected environment at url or about:blank. copy/edit merge config. All environments use the bundled Chromix version. log and replay are scoped to the selected environment. Only one environment may run at once. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
+ "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","network_test","proxy_parse","proxy_test","network_refresh","fingerprint_refresh","status","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
+ "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,width,height,scale,proxy"},
+ "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
 }
 fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>> {
     let mut q = c.prepare(sql)?;
@@ -61,7 +61,7 @@ fn rows(c: &Connection, sql: &str) -> Result<Vec<Value>> {
 fn list(c: &Connection) -> Result<Value> {
     Ok(
         json!({"environments":rows(c,"SELECT json_object('id',id,'config',json(cfg),'network',json((SELECT report FROM exit_info WHERE env=id)),'default',selected,'owner',owner,'pendingRestart',active IS NOT NULL AND active<>cfg) FROM env WHERE cfg IS NOT NULL ORDER BY id")?,
- "kernels":rows(c,"SELECT json_quote(version) FROM kernels ORDER BY version")?,
+ "kernels":[bundle::VERSION],
  "settings":rows(c,"SELECT json_group_object(key,value) FROM settings")?[0]}),
     )
 }
@@ -96,31 +96,6 @@ fn register(c: &Connection, cfg: &Value, requested: Option<i64>) -> Result<i64> 
             return Err("编号已占用，请重新添加".into());
         }
     }
-}
-fn kernel(c: &Connection, dir: &Path, a: &Value, remove: bool) -> Result<Value> {
-    let v = a["version"].as_str().ok_or("version required")?;
-    if !v
-        .split('.')
-        .all(|p| !p.is_empty() && p.bytes().all(|x| x.is_ascii_digit()))
-    {
-        return Err("invalid version".into());
-    }
-    let base = dir.join("kernels");
-    let dest = base.join(v);
-    if remove {
-        if v == bundle::VERSION {
-            return Err("内置内核不可移除".into());
-        }
-        if c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE json_extract(cfg,'$.kernel')=?1 OR json_extract(active,'$.kernel')=?1)",[v],|r|r.get::<_,bool>(0))?{return Err("kernel in use".into())}
-        if c.execute("DELETE FROM kernels WHERE version=?1", [v])? == 0 {
-            return Err("unknown kernel".into());
-        }
-        fs::remove_dir_all(dest)?;
-    } else {
-        let file = fs::File::open(a["path"].as_str().ok_or("path required")?)?;
-        install_kernel(c, dir, v, file)?;
-    }
-    list(c)
 }
 fn install_kernel(
     c: &Connection,
@@ -185,6 +160,9 @@ fn clear_observations(c: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 fn check_patch(patch: &serde_json::Map<String, Value>) -> Result<()> {
+    if patch.contains_key("kernel") {
+        return Err("环境统一使用内置 Chromix 内核".into());
+    }
     if ["plugin", "plugins", "extension", "extensions"]
         .iter()
         .any(|k| patch.contains_key(*k))
@@ -245,7 +223,6 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             let (id, _) = select(c, a)?.ok_or("environment not found")?;
             return Ok(json!(rows(c,&format!("SELECT json_object('seq',seq,'at',at,'id',id,'tool',tool,'args',json(CASE WHEN tool='browserlite' THEN json_remove(args,'$.config.proxy') ELSE args END),'result',CASE WHEN tool='browserlite' THEN json_object('isError',json_extract(result,'$.isError')) ELSE json(result) END) FROM log WHERE id={id} AND seq>{} ORDER BY seq LIMIT (SELECT value FROM settings WHERE key='pageSize')",a["after"].as_u64().unwrap_or(0)))?));
         }
-        "kernel_import" | "kernel_remove" => return kernel(c, dir, a, op == "kernel_remove"),
         "settings" => {
             for (k, v) in a["config"].as_object().ok_or("config required")? {
                 if k == "maxSessions" && *v != 1 {
@@ -263,14 +240,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
         }
         _ => {}
     }
-    let (mut id, mut cfg) = if op == "import" {
-        (
-            0,
-            json!({"mode":"default","name":"BrowserLite","kernel":bundle::VERSION}),
-        )
-    } else if let Some(pair) = select(c, a)? {
-        pair
-    } else {
+    let Some((mut id, mut cfg)) = select(c, a)? else {
         return list(c);
     };
     match op {
@@ -279,7 +249,6 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             return events::manage(c, dir, id, a)
         }
         "bodies" | "body" => return capture::query(c, dir, id, a),
-        "export" => return Ok(cfg),
         "default" => {
             c.execute("UPDATE env SET selected=0 WHERE selected=1", [])?;
             c.execute("UPDATE env SET selected=1 WHERE id=?1", [id])?;
@@ -299,7 +268,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
                 fs::remove_dir_all(path)?
             }
         }
-        "import" | "copy" | "edit" | "regenerate" => {
+        "copy" | "edit" | "regenerate" => {
             let previous = cfg.clone();
             if let Some(config) = a.get("config") {
                 let mut patch = config.as_object().ok_or("配置格式无效")?.clone();
@@ -327,7 +296,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
                 cfg["seed"] = json!(fresh_seed(c)?);
             }
             validate_config(c, &mut cfg)?;
-            if id == 0 || op == "copy" {
+            if op == "copy" {
                 id = register(c, &cfg, None)?
             } else {
                 if op == "regenerate"
@@ -359,6 +328,9 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     Ok(json!({"id":id,"state":list(c)?}))
 }
 fn kernel_path(c: &Connection, v: &str) -> Result<String> {
+    if v != bundle::VERSION {
+        return Err("请重启环境以使用内置 Chromix 内核".into());
+    }
     Ok(
         c.query_row("SELECT path FROM kernels WHERE version=?1", [v], |r| {
             r.get(0)
@@ -378,8 +350,8 @@ pub use monitor::gui;
 pub use runtime::*;
 
 #[test]
-fn environments_exclude_plugins_and_extensions() {
-    for key in ["plugin", "plugins", "extension", "extensions"] {
+fn environments_reject_external_kernels_plugins_and_extensions() {
+    for key in ["kernel", "plugin", "plugins", "extension", "extensions"] {
         let patch = json!({(key): ["unused"]});
         assert!(check_patch(patch.as_object().unwrap()).is_err());
     }

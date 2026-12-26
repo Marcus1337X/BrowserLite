@@ -115,14 +115,11 @@ pub(super) fn test_config(proxy: &Value) -> Result<Value> {
 pub fn preflight(a: &Value) -> Result<Option<Value>> {
     if !matches!(
         a["action"].as_str(),
-        Some("edit" | "copy" | "import" | "regenerate")
+        Some("edit" | "copy" | "regenerate")
     ) {
         return Ok(None);
     }
     match a["config"].get("proxy") {
-        // A new unproxied profile can still be created offline. The browser
-        // obtains fresh data through its actual network on the next launch.
-        None if a["action"] == "import" => Ok(detect("").ok()),
         None => Ok(None),
         Some(value) => test_config(value).map(Some),
     }

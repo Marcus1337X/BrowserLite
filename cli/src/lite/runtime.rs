@@ -60,7 +60,7 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
     let dir = root();
     let v = cfg["kernel"]
         .as_str()
-        .ok_or("import and assign a kernel first")?;
+        .ok_or("缺少内置内核版本")?;
     let exe = dir.join(kernel_path(c, v)?);
     if !exe.exists() {
         return Err("missing kernel".into());
@@ -141,7 +141,6 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
                 let proxy = a["config"].get("proxy").ok_or("请提供代理地址，直连请传 null")?;
                 Some(proxy::test_config(proxy)?)
             }
-            Some("seed_generate") => Some(json!({"seed":fresh_seed(c)?})),
             Some("network_refresh") => Some(provision::refresh(c, a, false)?),
             Some("fingerprint_refresh") => Some(provision::refresh(c, a, true)?),
             Some("status") => Some(monitor::resources()?),

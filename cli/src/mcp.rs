@@ -755,6 +755,7 @@ pub(crate) fn removed_command(command: &str) -> bool {
         command,
         "plugin" | "plugins" | "dashboard" | "skills" | "pip" | "stream" | "chat"
             | "install" | "upgrade" | "doctor" | "profiles" | "connect"
+            | "inspect" | "removeinitscript" | "state"
     )
 }
 
@@ -762,6 +763,20 @@ pub(crate) fn lite_tool_allowed(name: &str) -> bool {
     !matches!(
         name,
         TOOL_PLUGIN_ADD
+            | TOOL_TOOLS_PROFILES
+            | TOOL_SESSION_ID
+            | TOOL_INSPECT
+            | TOOL_REMOVE_INIT_SCRIPT
+            | TOOL_SESSION
+            | TOOL_SESSION_LIST
+            | TOOL_GET_CDP_URL
+            | TOOL_STATE_LIST
+            | TOOL_STATE_SAVE
+            | TOOL_STATE_SHOW
+            | TOOL_STATE_LOAD
+            | TOOL_STATE_CLEAR
+            | TOOL_STATE_CLEAN
+            | TOOL_STATE_RENAME
             | TOOL_PLUGIN_LIST
             | TOOL_PLUGIN_SHOW
             | TOOL_PLUGIN_RUN
@@ -801,7 +816,18 @@ pub(crate) fn lite_tool_allowed(name: &str) -> bool {
         && !name.ends_with("_locale")
 }
 
+const LITE_DISABLED_ARGS: &[&str] = &[
+    "namespace", "restore", "restoreSave", "restoreCheckUrl", "restoreCheckText",
+    "restoreCheckFn", "extraArgs", "capture",
+];
+
 pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static str> {
+    if name == "browserlite" && matches!(
+        args["action"].as_str(),
+        Some("import" | "export" | "kernel_import" | "kernel_remove" | "seed_generate")
+    ) {
+        return Err("BrowserLite 已移除此操作");
+    }
     if name == "browserlite_debug"
         && !args["method"].as_str().is_some_and(crate::lite::debug::supports)
     {
@@ -816,11 +842,18 @@ pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static s
     if name.starts_with("agent_browser_") && args.get("capture").is_some() {
         return Err("请通过 browserlite 的 log、flow_save 和 replay 管理流程");
     }
+    if name.starts_with("agent_browser_")
+        && LITE_DISABLED_ARGS.iter().any(|key| args.get(*key).is_some())
+    {
+        return Err("请使用独立环境管理启动参数与登录状态");
+    }
     if name == TOOL_BATCH {
         for step in args["commands"].as_array().into_iter().flatten() {
             let command = step[0].as_str().unwrap_or_default();
             let sub = step[1].as_str().unwrap_or_default();
             if removed_command(command)
+                || (command == "get" && sub == "cdp-url")
+                || (command == "session" && sub != "info")
                 || matches!(command, "auth" | "flow" | "record" | "device" | "batch")
                 || (command == "set"
                     && matches!(
@@ -842,10 +875,15 @@ fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, Proto
         for tool in &mut tools {
             if tool["name"] == TOOL_OPEN {
                 tool["description"] = json!("Open a URL in the selected BrowserLite environment.");
+            } else if tool["name"] == TOOL_BATCH {
+                tool["description"] = json!("Run a sequence of supported browser commands.");
+            } else if tool["name"] == TOOL_SESSION_INFO {
+                tool["description"] = json!("Show environment session and launch diagnostics.");
             }
             if let Some(props) = tool["inputSchema"]["properties"].as_object_mut() {
-                props.remove("capture");
-                props.remove("extraArgs");
+                for key in LITE_DISABLED_ARGS {
+                    props.remove(*key);
+                }
             }
         }
         tools.insert(0, crate::lite::debug::schema());
@@ -6295,6 +6333,13 @@ mod tests {
             assert!(lite_tool_allowed(&format!("agent_browser_{name}")));
         }
         for step in [
+            json!(["state", "list"]),
+            json!(["state", "load", "saved.json"]),
+            json!(["get", "cdp-url"]),
+            json!(["session", "list"]),
+            json!(["session", "id"]),
+            json!(["inspect"]),
+            json!(["removeinitscript", "1"]),
             json!(["plugin", "run"]),
             json!(["plugins", "list"]),
             json!(["dashboard", "start"]),
@@ -6317,7 +6362,11 @@ mod tests {
             assert!(check_lite_call(TOOL_BATCH, &json!({"commands":[["back"],step]})).is_err());
         }
         assert!(check_lite_call(TOOL_BATCH, &json!({"commands":[["back"]]})).is_ok());
-        assert!(check_lite_call(TOOL_OPEN, &json!({"capture":["flow"]})).is_err());
+        for key in LITE_DISABLED_ARGS {
+            assert!(check_lite_call(TOOL_OPEN, &json!({(*key): "test"})).is_err());
+        }
+        assert!(check_lite_call(TOOL_SESSION_INFO, &json!({})).is_ok());
+        assert!(check_lite_call(TOOL_OPEN, &json!({"session":"123456"})).is_ok());
         assert!(check_lite_call("browserlite", &json!({"action":"record_start"})).is_ok());
     }
 

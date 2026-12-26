@@ -1232,7 +1232,10 @@ impl BrowserManager {
                 (url, BrowserProcess::Obscura(ob), None)
             }
             _ => {
-                let (chrome, client) = launch_chrome_with_graphics(options, deadline).await?;
+                let mut options = options;
+                let relay = crate::lite::socks::for_browser(&mut options).await?;
+                let (mut chrome, client) = launch_chrome_with_graphics(options, deadline).await?;
+                chrome.socks_relay = relay;
                 (
                     chrome.ws_url.clone(),
                     BrowserProcess::Chrome(chrome),

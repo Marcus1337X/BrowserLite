@@ -3,6 +3,9 @@ use std::cell::RefCell;
 
 thread_local! {static OPTIONS:RefCell<Vec<(String,String)>>=const{RefCell::new(Vec::new())};}
 pub fn configure(cmd: &mut Command) {
+    cmd.env_remove("BROWSERLITE_SOCKS_ENV")
+        .env_remove("AGENT_BROWSER_PROXY_USERNAME")
+        .env_remove("AGENT_BROWSER_PROXY_PASSWORD");
     OPTIONS.with(|v| {
         cmd.envs(v.borrow().iter().cloned());
     });
@@ -93,15 +96,14 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         fs::create_dir_all(dir.join("bodies"))?;
         opts.push(("BROWSERLITE_CAPTURE".into(), id.to_string()));
     }
-    if let Some(p) = cfg["proxy"].as_str() {
-        if let Ok(address) = proxy::Address::parse(p) {
-            opts.push(("AGENT_BROWSER_PROXY".into(), address.server()?));
-            if !address.user.is_empty() {
-                opts.push(("AGENT_BROWSER_PROXY_USERNAME".into(), address.user));
-                opts.push(("AGENT_BROWSER_PROXY_PASSWORD".into(), address.password));
-            }
-        } else {
-            opts.push(("AGENT_BROWSER_PROXY".into(), p.into()));
+    if !cfg["proxy"].is_null() {
+        let address = proxy::Address::parse(cfg["proxy"].as_str().ok_or("请检查代理格式")?)?;
+        opts.push(("AGENT_BROWSER_PROXY".into(), address.server()?));
+        if address.needs_relay() {
+            opts.push(("BROWSERLITE_SOCKS_ENV".into(), id.to_string()));
+        } else if !address.user.is_empty() {
+            opts.push(("AGENT_BROWSER_PROXY_USERNAME".into(), address.user));
+            opts.push(("AGENT_BROWSER_PROXY_PASSWORD".into(), address.password));
         }
     }
 

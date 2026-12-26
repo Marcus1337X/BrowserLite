@@ -346,6 +346,7 @@ mod monitor;
 mod provision;
 mod proxy;
 mod runtime;
+pub(crate) mod socks;
 pub use monitor::gui;
 pub use runtime::*;
 

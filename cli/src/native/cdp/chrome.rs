@@ -15,6 +15,7 @@ use crate::ca_bundle::CaBundle;
 use crate::native::error_code;
 
 pub struct ChromeProcess {
+    pub(crate) socks_relay: Option<crate::lite::socks::Relay>,
     child: Child,
     pub ws_url: String,
     temp_user_data_dir: Option<PathBuf>,
@@ -1317,6 +1318,7 @@ fn try_launch_chrome_with_seed(
     };
 
     Ok(ChromeProcess {
+        socks_relay: None,
         child,
         ws_url,
         temp_user_data_dir,
@@ -4024,6 +4026,7 @@ exec sleep 60
             // logic by creating a small helper process.
             let child = spawn_noop_child();
             let _process = ChromeProcess {
+                socks_relay: None,
                 child,
                 ws_url: String::new(),
                 temp_user_data_dir: Some(dir.clone()),

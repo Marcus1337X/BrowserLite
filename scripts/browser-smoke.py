@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import socketserver
 import sqlite3
 import sys
 import threading
@@ -30,6 +31,90 @@ class Page(http.server.BaseHTTPRequestHandler):
 def check_har(path):
     entries = json.loads(path.read_text(encoding="utf-8"))["log"]["entries"]
     assert any(e["request"]["url"] == url for e in entries), entries
+
+
+class AuthProxy(socketserver.StreamRequestHandler):
+    """Synthetic SOCKS endpoint: never connects to any external destination."""
+    def handle(self):
+        self.connection.settimeout(6)
+        try:
+            self.exchange()
+        except (OSError, EOFError):
+            return
+
+    def take(self, size):
+        data = self.rfile.read(size)
+        if len(data) != size:
+            raise EOFError()
+        return data
+
+    def field(self):
+        return self.take(self.take(1)[0])
+
+    def exchange(self):
+        if self.take(1) != b"\x05" or 2 not in self.field():
+            self.wfile.write(b"\x05\xff")
+            return
+        self.wfile.write(b"\x05\x02")
+        if (self.take(1), self.field(), self.field()) != (b"\x01", b"fixture", b"p@ss"):
+            self.wfile.write(b"\x01\x01")
+            return
+        self.wfile.write(b"\x01\x00")
+        if self.take(3) != b"\x05\x01\x00":
+            return
+        atype = self.take(1)[0]
+        if atype == 3:
+            host = self.field()
+        elif atype in (1, 4):
+            host = self.take(4 if atype == 1 else 16)
+        else:
+            return
+        port = int.from_bytes(self.take(2), "big")
+        if host == b"relay-proof.test" and port == 80:
+            data = b"<title>AuthenticatedRelay</title><p>RelayPassed</p>"
+        elif host in (b"\x7f\x00\x00\x01", b"127.0.0.1") and port == self.server.exit_port:
+            data = b'{"ip":"203.0.113.42","country_code":"JP","timezone":"Asia/Tokyo"}'
+        else:
+            self.wfile.write(b"\x05\x02\x00\x01" + bytes(6))
+            return
+        self.wfile.write(b"\x05\x00\x00\x01" + bytes(6))
+        if not self.rfile.readline(8192).startswith(b"GET "):
+            return
+        while self.rfile.readline(8192) not in (b"\r\n", b""):
+            pass
+        self.wfile.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
+                         + str(len(data)).encode() + b"\r\n\r\n" + data)
+
+
+def check_socks(exit_port):
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), AuthProxy) as proxy:
+        proxy.daemon_threads = True
+        proxy.exit_port = exit_port
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        endpoint = f"socks5://fixture:p%40ss@127.0.0.1:{proxy.server_address[1]}"
+        calls = [
+            ("browserlite", dict(action="proxy_test", config={"proxy": endpoint.replace("p%40ss", "wrong")})),
+            ("browserlite", dict(action="edit", config={"proxy": endpoint})),
+            ("agent_browser_open", dict(url="http://relay-proof.test/")),
+            ("agent_browser_get_text", dict(selector="body")),
+            ("agent_browser_close", {}),
+            ("browserlite", dict(action="edit", config={"proxy": None})),
+        ]
+        lines = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
+                                 params=dict(name=n, arguments=a))) for i, (n, a) in enumerate(calls)]
+        try:
+            result = subprocess.run([exe, "--mcp"], input="\n".join(lines)+"\n",
+                                    env=dict(os.environ, BROWSERLITE_TEST_PORT=str(exit_port)),
+                                    capture_output=True, encoding="utf-8", timeout=90, check=True)
+            responses = [json.loads(line) for line in result.stdout.splitlines()]
+            assert len(responses) == len(calls)
+            for i, reply in enumerate(responses):
+                assert reply["id"] == i and "result" in reply, reply
+                assert bool(reply["result"].get("isError")) == (i == 0), reply
+            assert "RelayPassed" in str(responses[3]), responses[3]
+        finally:
+            proxy.shutdown()
+    print("Authenticated SOCKS5 browser navigation, remote DNS and password rejection passed")
 
 
 with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
@@ -93,6 +178,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     print("MCP WebGL pixel readback passed", pixel)
     check_har(har)
     print("MCP navigation, snapshot, HAR and close passed")
+    check_socks(server.server_port)
     chrome, = (exe.parent / "data" / "kernels").rglob("chrome.exe")
     env = dict(os.environ, AGENT_BROWSER_EXECUTABLE_PATH=str(chrome),
                AGENT_BROWSER_SOCKET_DIR=str(exe.parent / "data" / "sessions"))

@@ -204,9 +204,14 @@ fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
         Some(Value::String(raw)) => Some(proxy::Address::parse(raw)?),
         _ => return Err("请检查代理格式".into()),
     };
-    // Temporary browsers do not have the daemon's proxy auth handler. Use the
-    // GUI's authenticated check once, then probe only the loopback document.
-    let verified = proxy.as_ref().map(proxy::Address::test).transpose()?;
+    // HTTP auth still uses the existing preflight. Authenticated SOCKS5
+    // can now verify the actual temporary browser's route before publishing.
+    let socks = proxy.as_ref().filter(|p| p.needs_relay());
+    let verified = if socks.is_some() {
+        None
+    } else {
+        proxy.as_ref().map(proxy::Address::test).transpose()?
+    };
     let options = LaunchOptions {
         executable_path: Some(exe.to_string_lossy().into_owned()),
         args: runtime::launch_flags(version, cfg)?,
@@ -217,10 +222,21 @@ fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
         .enable_all()
         .build()?;
     rt.block_on(async {
+        let mut options = options;
+        let mut relay = None;
+        if let Some(address) = socks {
+            let bridge = socks::start(address).await?;
+            options.proxy = Some(bridge.url.clone());
+            relay = Some(bridge);
+        }
         let mut browser = BrowserManager::launch(options, None)
             .await
             .map_err(|_| "内核启动失败，请重试")?;
-        let result = timeout(Duration::from_secs(18), observe(&mut browser, verified)).await;
+        let result = timeout(
+            Duration::from_secs(18),
+            observe(&mut browser, verified, relay.is_some()),
+        )
+        .await;
         if !matches!(
             timeout(Duration::from_secs(8), browser.close()).await,
             Ok(Ok(()))
@@ -234,7 +250,11 @@ fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
     })
 }
 
-async fn observe(browser: &mut BrowserManager, verified: Option<Value>) -> Result<Value> {
+async fn observe(
+    browser: &mut BrowserManager,
+    verified: Option<Value>,
+    require_exit: bool,
+) -> Result<Value> {
     let sid = browser.active_session_id()?;
     let mut report = match verified {
         Some(data) => data,
@@ -244,6 +264,9 @@ async fn observe(browser: &mut BrowserManager, verified: Option<Value>) -> Resul
             .and_then(|v| v.ok())
             .unwrap_or_else(|| json!({"status":"出口检测失败，启动时重试"})),
     };
+    if require_exit && !report["ip"].is_string() {
+        return Err("SOCKS5 浏览器出口检测失败，请检查代理".into());
+    }
     if report["ip"].is_string() {
         locale::apply(&browser.client, sid, &report)
             .await

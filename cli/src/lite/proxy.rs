@@ -48,7 +48,16 @@ impl Address {
         p.server()?;
         Ok(p)
     }
+    pub(super) fn needs_relay(&self) -> bool {
+        self.protocol == "socks5" && !self.user.is_empty()
+    }
+
     pub fn server(&self) -> Result<String> {
+        if self.needs_relay()
+            && (self.password.is_empty() || self.user.len() > 255 || self.password.len() > 255)
+        {
+            return Err("SOCKS5 账号和密码须各为 1 至 255 字节".into());
+        }
         if !matches!(self.protocol.as_str(), "socks5" | "http" | "https") {
             return Err("仅支持 SOCKS5、HTTP 和 HTTPS".into());
         }
@@ -206,4 +215,9 @@ fn parses_proxy_formats() {
         "https://[::1]:443"
     );
     assert!(Address::parse("http://bad:0").is_err());
+    assert!(Address::parse("socks5://a:p%40ss@host:80").unwrap().needs_relay());
+    assert!(!Address::parse("socks5://host:80").unwrap().needs_relay());
+    assert!(!Address::parse("http://a:b@host:80").unwrap().needs_relay());
+    assert!(Address::parse("socks5://a:@host:80").is_err());
+    assert!(Address::parse(&format!("socks5://a:{}@host:80", "字".repeat(86))).is_err());
 }

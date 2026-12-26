@@ -62,11 +62,14 @@ def envs():
 
 class Fixture(BaseHTTPRequestHandler):
     good = True
+    checks = 0
 
     def do_GET(self):
         direct = self.path == "/exit-test"
         if not direct and self.path != f"http://127.0.0.1:{self.server.server_port}/exit-test":
             return self.send_error(403)
+        if not direct:
+            Fixture.checks += 1
         self.send_response(200)
         self.end_headers()
         report = dict(ip="198.51.100.10", timezone="Europe/Berlin", country_code="DE") if direct else dict(
@@ -119,6 +122,22 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             result = call("edit", id=ident, config={"proxy": proxy})
             assert not result.get("isError"), result
             assert envs()[0][1]["proxy"] == proxy
+            # Re-open the saved proxy, then force a failed save. The modal must
+            # stay open to allow retry without retyping or overwriting the DB.
+            click(80, row, True)
+            click(122, row + 60)
+            Fixture.good = False
+            previous = Fixture.checks
+            click(mid + 166, height/2 + 194)
+            wait(lambda: Fixture.checks > previous)
+            time.sleep(.4)
+            assert envs()[0][1]["proxy"] == proxy
+            Fixture.good = True
+            previous = Fixture.checks
+            click(mid + 166, height/2 + 194)
+            wait(lambda: Fixture.checks > previous)
+            time.sleep(.4)
+            print("GUI requires a fresh proxy check on every save, retry passed")
             Fixture.good = False
             result = call("edit", id=ident, config={"proxy": proxy, "name": "invalid"})
             assert result.get("isError") and envs()[0][1]["name"] == env["name"]
@@ -132,8 +151,16 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             restored = json.loads(call("network_test", id=ident)["content"][0]["text"])["network"]
             assert restored["region"] == "DE" and restored["ip"] == direct["ip"]
             print("Direct exit on creation and after clearing proxy passed")
+            for i in range(9):
+                assert not call("create", config={"mode":"random","name":str(i)}).get("isError")
+            assert call("copy", id=ident).get("isError") and len(envs()) == 10
+            for current, _ in envs():
+                if current != ident:
+                    assert not call("delete", id=current).get("isError")
+            print("Ten-environment limit passed")
             mcp.stdin.close()
             mcp.wait(timeout=12)
+        time.sleep(4.5)  # Wait for the next background environment snapshot.
         click(80, row, True)
         click(122, row + 96)
         click(mid + 65, height/2 + 41)

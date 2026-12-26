@@ -8,6 +8,8 @@ import sqlite3
 import sys
 import threading
 
+from webgl_probe import PIXEL_TEST, verify_pixel
+
 exe = Path(sys.argv[1])
 version = "159.0.8154.58"
 
@@ -37,6 +39,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
         ("agent_browser_open", dict(url=url)),
         ("agent_browser_snapshot", {}),
         ("agent_browser_network_har_stop", dict(path=str(har))),
+        ("browserlite_debug", dict(method="Runtime.evaluate",
+                                   params=dict(expression=PIXEL_TEST, returnByValue=True))),
         ("agent_browser_close", {}),
     ]
     lines = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
@@ -51,6 +55,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     initial = json.loads(replies[1]["result"]["content"][0]["text"])
     assert initial["kernel"] == version and initial["seed"] > 0
     assert "Ready" in str(replies[5])
+    pixel = json.loads(replies[-2]["result"]["content"][0]["text"])["result"]["value"]
+    verify_pixel(pixel)
+    print("MCP WebGL pixel readback passed", pixel)
     check_har(har)
     print("MCP navigation, snapshot, HAR and close passed")
     chrome, = (exe.parent / "data" / "kernels").rglob("chrome.exe")

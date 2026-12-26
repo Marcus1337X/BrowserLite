@@ -63,7 +63,17 @@ impl Child {
     pub fn spawn(program: &Path, args: &[String], headless: bool) -> io::Result<Self> {
         // Resolve relative paths without relying on CreateProcess's executable
         // search rules. Chrome discovery and --executable-path supply a path.
-        let program = std::fs::canonicalize(program)?;
+        let resolved = std::fs::canonicalize(program)?;
+        // ANGLE fails to load SwiftShader with a verbatim Windows image path.
+        // Keep long paths and UNC paths intact. Only shorten a drive path if
+        // Windows resolves it back to exactly the same executable.
+        let program = resolved
+            .to_str()
+            .and_then(|s| s.strip_prefix(r"\\?\"))
+            .map(Path::new)
+            .filter(|path| path.is_absolute() && path.as_os_str().encode_wide().count() < 260)
+            .filter(|path| std::fs::canonicalize(path).as_ref().ok() == Some(&resolved))
+            .unwrap_or(&resolved);
         let application = wide(program.as_os_str())?;
         let mut command_line = quoted(program.as_os_str())?;
         for arg in args {

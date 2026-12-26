@@ -118,6 +118,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         wait(lambda: len(envs()) == 1, 35)
         ident, env = envs()[0]
         with sqlite3.connect(db) as conn:
+            assert not conn.execute("SELECT 1 FROM log WHERE id=?", (ident,)).fetchone(), "Initial probe logged"
             assert not conn.execute("SELECT 1 FROM env WHERE owner IS NOT NULL").fetchone()
             report = json.loads(conn.execute("SELECT report FROM exit_info WHERE env=?", (ident,)).fetchone()[0])
             fields = report["observed"]
@@ -135,6 +136,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         click(mid + 165, height/2 + 119)
         wait(lambda: envs()[0][1]["seed"] != env["seed"])
         assert envs()[0][0] == ident
+        with sqlite3.connect(db) as conn:
+            assert conn.execute(
+                "SELECT tool,json_extract(args,'$.action') FROM log WHERE id=?", (ident,)
+            ).fetchall() == [("browserlite", "edit")]
         print("Right-click edit, seed refresh and stable ID passed")
         with subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               encoding="utf8") as mcp:

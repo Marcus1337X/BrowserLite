@@ -338,14 +338,17 @@ fn store(mut a: Value) -> Result<()> {
     if let Some(report) = report {
         proxy::save_report(&tx, id, &report)?;
     }
-    tx.execute(
-        "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
-        params![
-            id,
-            json!({"action":a["action"],"source":"GUI"}).to_string(),
-            json!({"isError":false}).to_string()
-        ],
-    )?;
+    // A desktop profile starts with an empty log after its initial probe.
+    if !create {
+        tx.execute(
+            "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
+            params![
+                id,
+                json!({"action":a["action"],"source":"GUI"}).to_string(),
+                json!({"isError":false}).to_string()
+            ],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }

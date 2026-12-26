@@ -445,15 +445,11 @@ export component Monitor inherits Window {
         background: root.expanded ? black : #fafafc;
         if root.selection < 0: Label { text: "请先选择环境"; color: #6f7480; horizontal-alignment: center; }
         if root.selection >= 0: Rectangle {
-            width: root.expanded ? parent.width : min(parent.width * 0.68, parent.height * 1.28);
-            height: root.expanded ? parent.height : self.width * 9 / 16;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: root.expanded ? 0px : 10px;
+            x: 0; y: 0; width: parent.width; height: parent.height;
             background: #111214; clip: true;
             if root.has-frame: Image {
                 width: parent.width; height: parent.height;
-                source: root.frame; image-fit: contain;
+                source: root.frame; image-fit: root.expanded ? contain : fill;
             }
             if !root.has-frame: Label {
                 text: !root.current.running ? "环境未运行" : root.unavailable ? "画面重连中…" : "正在连接…";

@@ -126,7 +126,27 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         wait(lambda: user.GetClipboardSequenceNumber() != previous)
         assert config.read_text(encoding="utf8") == original
         clipboard = user.GetClipboardSequenceNumber()
+        time.sleep(.6)
         click(width - 89, command_y)
+        time.sleep(.6)
+        if config.read_text(encoding="utf8") == original:
+            print("No configuration change after button click")
+            subprocess.run(["pwsh", "-NoProfile", "-Command", r"""
+Add-Type -AssemblyName System.Drawing
+Add-Type 'using System; using System.Runtime.InteropServices; public class Capture {
+ [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+}'
+$bmp=[System.Drawing.Bitmap]::new(WIDTH,HEIGHT)
+$g=[System.Drawing.Graphics]::FromImage($bmp)
+$dc=$g.GetHdc()
+[Capture]::PrintWindow([IntPtr]HWND,$dc,3)
+$g.ReleaseHdc($dc)
+$g.Dispose()
+$ms=[System.IO.MemoryStream]::new()
+$bmp.Save($ms,[System.Drawing.Imaging.ImageFormat]::Png)
+$b=[Convert]::ToBase64String($ms.ToArray())
+for($i=0; $i -lt $b.Length; $i+=4000){Write-Output ("CAPTURE "+$b.Substring($i,[Math]::Min(4000,$b.Length-$i)))}
+""".replace("WIDTH",str(rect.right)).replace("HEIGHT",str(rect.bottom)).replace("HWND",str(hwnd.value))])
         wait(lambda: "BrowserLite" in config.read_text(encoding="utf8"))
         servers = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]
         assert servers["other"] == {"command":"other"}

@@ -1,4 +1,4 @@
-use super::{ComponentHandle, Duration, Monitor, Rc, RefCell, Result};
+use super::{ComponentHandle, Duration, FrameViewer, Monitor, Rc, RefCell, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::{SinkExt, StreamExt};
 use std::io::Cursor;
@@ -8,7 +8,6 @@ use tokio_tungstenite::tungstenite::Message;
 type Frame = Option<image::RgbImage>;
 
 fn clear(ui: &Monitor) {
-    ui.set_expanded(false);
     ui.set_has_frame(false);
     ui.set_frame(slint::Image::default());
 }
@@ -19,17 +18,39 @@ pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
     let weak = ui.as_weak();
     let (zoom, _) = watch::channel(None);
     let size = zoom.clone();
-    ui.on_expand_frame(move |expanded| {
-        if let Some(ui) = weak.upgrade() {
-            ui.window().set_fullscreen(expanded);
+    // Never change the native fullscreen/maximized state of the monitor.
+    // Both windows share the same image and the same stream subscription.
+    let viewer = Rc::new(RefCell::new(None::<FrameViewer>));
+    let active = viewer.clone();
+    ui.on_expand_frame(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_has_frame() || active.borrow().as_ref().is_some_and(|v| v.window().is_visible()) {
+            return;
+        }
+        let Ok(view) = FrameViewer::new() else { return };
+        let handle = view.as_weak();
+        view.on_dismiss(move || {
+            if let Some(view) = handle.upgrade() {
+                let _ = view.hide();
+            }
+        });
+        view.set_frame(ui.get_frame());
+        view.window().set_position(ui.window().position());
+        if view.show().is_ok() {
+            view.window().set_fullscreen(true);
+            active.replace(Some(view));
         }
     });
     let current = Rc::new(RefCell::new(None));
     let slot = current.clone();
+    let active = viewer.clone();
     let weak = ui.as_weak();
     ui.on_watch_feed(move |id| {
         let ui = weak.unwrap();
         slot.borrow_mut().take();
+        if let Some(view) = active.take() {
+            let _ = view.hide();
+        }
         zoom.send_replace(None);
         clear(&ui);
         ui.set_unavailable(false);
@@ -69,8 +90,12 @@ pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
         let ui = weak.unwrap();
         // Fullscreen resize is asynchronous. Use the window's physical pixels
         // after the OS has resized it, including changes in monitor or DPI.
-        let target = ui.get_expanded().then(|| {
-            let pixels = ui.window().size();
+        let mut active = viewer.borrow_mut();
+        if active.as_ref().is_some_and(|v| !v.window().is_visible()) {
+            active.take();
+        }
+        let target = active.as_ref().map(|view| {
+            let pixels = view.window().size();
             (pixels.width.max(1), pixels.height.max(1))
         });
         if *size.borrow() != target {
@@ -86,10 +111,20 @@ pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
                 img.width(),
                 img.height(),
             );
-            ui.set_frame(slint::Image::from_rgb8(pixels));
+            let image = slint::Image::from_rgb8(pixels);
+            if let Some(view) = active.as_ref() {
+                view.set_frame(image.clone());
+                view.set_reconnecting(false);
+            }
+            ui.set_frame(image);
             ui.set_has_frame(true);
             ui.set_unavailable(false);
         } else {
+            // Losing a frame must not dismiss the viewer or disable its exit area.
+            if let Some(view) = active.as_ref() {
+                view.set_reconnecting(true);
+                view.set_frame(slint::Image::default());
+            }
             clear(&ui);
             ui.set_unavailable(true);
         }

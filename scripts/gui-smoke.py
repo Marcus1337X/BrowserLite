@@ -49,18 +49,74 @@ def wait(test, seconds=8):
     raise AssertionError(f"Timeout waiting for {test.__name__} at line {test.__code__.co_firstlineno}")
 
 
-def click(x, y, right=False):
+def click(x, y, right=False, target=None):
+    target = target or hwnd
     cursor = wintypes.POINT(round(x * scale), round(y * scale))
-    user.ClientToScreen(hwnd, ctypes.byref(cursor))
+    user.ClientToScreen(target, ctypes.byref(cursor))
     user.SetCursorPos(cursor.x, cursor.y)
     point = round(y * scale) << 16 | round(x * scale)
     for message, flags in [(0x200, 0), (0x204 if right else 0x201, 2 if right else 1),
                            (0x205 if right else 0x202, 0)]:
-        assert user.PostMessageW(hwnd, message, flags, point)
+        assert user.PostMessageW(target, message, flags, point)
         # Keep press and release in the same UI update, even if the model refreshes.
         if message == 0x200:
             time.sleep(.08)
     time.sleep(.4)
+
+
+def preview_window():
+    found = []
+
+    @enum
+    def collect(handle, _):
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+        if pid.value == gui.pid and user.IsWindowVisible(handle):
+            title = ctypes.create_unicode_buffer(128)
+            user.GetWindowTextW(handle, title, 128)
+            if title.value == "BrowserLite · 画面":
+                found.append(wintypes.HWND(handle))
+        return True
+
+    user.EnumWindows(collect, 0)
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def window_bounds(handle):
+    bounds = wintypes.RECT()
+    assert user.GetWindowRect(handle, ctypes.byref(bounds))
+    return bounds.left, bounds.top, bounds.right, bounds.bottom
+
+
+def preview_round_trips():
+    click(80, row)
+    click(first_tab + 90 + gap, 16)
+
+    def open_view():
+        if not preview_window():
+            click(mid, height / 2)
+        return preview_window()
+
+    for maximized in (False, True):
+        if maximized:
+            user.ShowWindow(hwnd, 3)
+            wait(lambda: user.IsZoomed(hwnd))
+            time.sleep(.5)
+        before = window_bounds(hwnd)
+        for y in (sh / 2, 12):
+            wait(open_view, 15)
+            view = preview_window()
+            wait(lambda: window_bounds(view) == (0, 0, sw, sh))
+            click(sw / scale / 2, y / scale, target=view)
+            wait(lambda: not preview_window())
+            time.sleep(.5)
+            assert bool(user.IsZoomed(hwnd)) == maximized
+            assert window_bounds(hwnd) == before
+    user.ShowWindow(hwnd, 9)
+    wait(lambda: not user.IsZoomed(hwnd))
+    click(first_tab, 16)
+    print("Preview closes on single click and preserves normal and maximized bounds")
 
 
 def envs():
@@ -305,6 +361,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             actual = json.loads(refreshed["content"][0]["text"])["network"]["observed"]
             assert actual["memory"] == measured["memory"] and actual["cores"] == measured["cores"]
             print("GUI session measurements on loopback passed")
+            preview_round_trips()
             mcp.stdin.close()
             mcp.wait(timeout=12)
             assert gui_running()

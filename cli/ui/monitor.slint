@@ -150,6 +150,36 @@ component LogRow inherits Rectangle {
     }
     Rule { y: parent.height - 1px;}
 }
+export component FrameViewer inherits Window {
+    title: "BrowserLite · 画面";
+    no-frame: true;
+    background: black;
+    preferred-width: 800px;
+    preferred-height: 450px;
+    in property <image> frame;
+    in property <bool> reconnecting;
+    callback dismiss();
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+    }
+    if !root.reconnecting: Image {
+        width: parent.width; height: parent.height;
+        source: root.frame; image-fit: fill;
+    }
+    if root.reconnecting: Label {
+        text: "画面重连中…"; horizontal-alignment: center; color: #adb1ba;
+    }
+    Rectangle { border-width: 1px; border-color: #74767b; }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.dismiss(); }
+    }
+}
+
 export component Monitor inherits Window {
     title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  环境监视器";
     preferred-width: 1040px; preferred-height: 780px;
@@ -169,13 +199,11 @@ export component Monitor inherits Window {
     in property <image> frame;
     in property <bool> has-frame;
     in property <bool> unavailable;
-    in-out property <bool> expanded;
     private property <string> feed: page == 1 && !root.minimized && selection >= 0 && current.running ? current.key : "";
     callback start-profile(string);
     callback watch-feed(string);
-    callback expand-frame(bool);
+    callback expand-frame();
     changed feed => { root.watch-feed(root.feed); }
-    changed expanded => { root.expand-frame(root.expanded); }
     in-out property <int> selection: -1;
     in-out property <string> toast;
     in-out property <bool> toast-error;
@@ -226,7 +254,6 @@ export component Monitor inherits Window {
         key-pressed(event) => {
             if root.saving { return accept; }
             if event.text == Key.Escape {
-                if root.expanded { root.expanded = false; return accept; }
                 if root.dialog != 0 { root.dismiss(); } else { root.page = 0; root.choose(-1); }
                 return accept;
             }
@@ -501,9 +528,9 @@ export component Monitor inherits Window {
         }
     }
     if root.page == 1: Rectangle {
-        x: 0; y: root.expanded ? 0px : root.top;
-        width: root.width; height: root.expanded ? root.height : root.height - root.top - root.bar;
-        background: root.expanded ? black : #fafafc;
+        x: 0; y: root.top;
+        width: root.width; height: root.height - root.top - root.bar;
+        background: #fafafc;
         if root.selection < 0: Label { text: "请先选择环境"; color: #6f7480; horizontal-alignment: center; }
         if root.selection >= 0: Rectangle {
             x: 0; y: 0; width: parent.width; height: parent.height;
@@ -516,14 +543,10 @@ export component Monitor inherits Window {
                 text: !root.current.running ? "环境未运行" : root.unavailable ? "画面重连中…" : "正在连接…";
                 horizontal-alignment: center; color: #adb1ba;
             }
-            if root.expanded: Rectangle {
-                width: parent.width; height: parent.height;
-                border-width: 1px; border-color: #74767b;
-            }
             TouchArea {
-                enabled: root.has-frame || root.expanded;
+                enabled: root.has-frame;
                 mouse-cursor: pointer;
-                clicked => { root.expanded = !root.expanded; }
+                clicked => { root.expand-frame(); }
             }
         }
     }

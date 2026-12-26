@@ -1,6 +1,9 @@
 """Optional full MCP inventory checks on the hosted disposable fixture."""
 import time
 import traceback
+from pathlib import Path
+
+TEST_PASSWORD = "fixture-pass-794"
 
 
 def catalog(rpc):
@@ -107,7 +110,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
         while page := app("log", after=after):
             for row in page:
                 if row["tool"] == "agent_browser_set_credentials":
-                    check("credential log redaction", "fixture-pass-794" not in str(row))
+                    check("credential log redaction", TEST_PASSWORD not in str(row))
                 if row["tool"] == "agent_browser_fill" and row["args"].get("text") == "hello":
                     seq = row["seq"]
             assert page[-1]["seq"] > after
@@ -231,9 +234,11 @@ def exercise(web, js, call, check, ident, other, base, root, server):
         ("batch", dict(commands=[["get","title"],["get","url"]])),
         ("session_info", {}), ("page_logs", dict(action="console")), ("vitals", {}),
         ("read", {}), ("a11y", {}), ("highlight", dict(selector="#go")),
-        ("set_credentials", dict(username="fixture", password="fixture-pass-794")),
+        ("set_credentials", dict(username="fixture", password=TEST_PASSWORD)),
     ]:
         run(name, lambda: web(name, **args))
+    exported = Path(app("events_export")["file"]).read_text(encoding="utf8")
+    check("credential event export redaction", TEST_PASSWORD not in exported)
     for fn in [details, routing, forms, pointer, dialogs, storage, webmcp, frames, files, media]:
         run(fn.__name__, fn)
     run("trace", lambda: recording("trace", ".zip"))

@@ -1056,6 +1056,65 @@ pub(crate) async fn kill_shared_process(
     }
 }
 
+fn needs_software_webgl(info: &Value, args: &[String]) -> bool {
+    matches!(info["gpu"]["featureStatus"]["webgl"].as_str(),
+        Some("unavailable_off" | "disabled_off" | "unavailable_software" | "disabled_software"))
+        && !args.iter().any(|arg| matches!(arg.split('=').next(),
+            Some("--use-gl" | "--use-angle" | "--disable-gpu" | "--disable-webgl" |
+                "--disable-3d-apis" | "--disable-software-rasterizer")))
+}
+
+#[test]
+fn webgl_fallback_respects_native_support_and_overrides() {
+    let info = |state: &str| serde_json::json!({"gpu":{"featureStatus":{"webgl":state}}});
+    assert!(needs_software_webgl(&info("unavailable_off"), &[]));
+    for state in ["enabled", "enabled_readback", "unknown"] {
+        assert!(!needs_software_webgl(&info(state), &[]));
+    }
+    for flag in ["--use-angle=d3d11", "--disable-webgl", "--disable-software-rasterizer"] {
+        assert!(!needs_software_webgl(&info("disabled_off"), &[flag.to_owned()]));
+    }
+}
+
+async fn start_chrome(options: LaunchOptions, deadline: Instant) -> Result<(ChromeProcess, Arc<CdpClient>),String> {
+                let mut launch =
+                    tokio::task::spawn_blocking(move || launch_chrome(&options, deadline));
+                let chrome = match tokio::time::timeout_at(deadline.into(), &mut launch).await {
+                    Ok(Ok(Ok(chrome))) => chrome,
+                    Ok(Ok(Err(error))) => return Err(error),
+                    Ok(Err(join)) => return Err(format!("Chrome launch task failed: {}", join)),
+                    Err(_) => {
+                        tokio::spawn(async move {
+                            let _ = launch.await;
+                        });
+                        return Err(chrome_startup_timeout());
+                    }
+                };
+    let client = within_launch_deadline(deadline, CdpClient::connect(&chrome.ws_url)).await?;
+    Ok((chrome, Arc::new(client)))
+}
+
+async fn launch_chrome_with_graphics(options: LaunchOptions, deadline: Instant) -> Result<(ChromeProcess, Arc<CdpClient>),String> {
+    if !options.managed_chromix() {
+        return start_chrome(options, deadline).await;
+    }
+    let (mut chrome, client) = start_chrome(options.clone(), deadline).await?;
+    let status = tokio::time::timeout(remaining_budget(deadline).min(Duration::from_secs(2)),
+        client.send_command("SystemInfo.getInfo", None, None)).await;
+    if !matches!(status, Ok(Ok(ref info)) if needs_software_webgl(info, &options.args)) {
+        return Ok((chrome, client));
+    }
+    // Release the profile before the single retry. No user URL has been opened yet.
+    let _ = tokio::time::timeout(Duration::from_secs(1),
+        client.send_command("Browser.close", None, None)).await;
+    client.close().await;
+    tokio::task::spawn_blocking(move || chrome.wait_or_kill(Duration::from_secs(2)))
+        .await.map_err(|e| format!("Chrome shutdown task failed: {e}"))?;
+    let mut software = options;
+    software.args.extend(["--use-gl=angle".to_string(), "--use-angle=swiftshader".to_string()]);
+    start_chrome(software, deadline).await
+}
+
 impl BrowserManager {
     #[cfg(test)]
     pub(super) fn owns_obscura_process(&self) -> bool {
@@ -1117,7 +1176,7 @@ impl BrowserManager {
         let download_path = options.download_path.clone();
         let headless = options.effectively_headless();
 
-        let (ws_url, process) = match engine {
+        let (ws_url, process, chrome_client) = match engine {
             "lightpanda" => {
                 let lp_options = LightpandaLaunchOptions {
                     executable_path: options.executable_path.clone(),
@@ -1126,7 +1185,7 @@ impl BrowserManager {
                 };
                 let lp = launch_lightpanda(&lp_options).await?;
                 let url = lp.ws_url.clone();
-                (url, BrowserProcess::Lightpanda(lp))
+                (url, BrowserProcess::Lightpanda(lp), None)
             }
             "obscura" => {
                 let obscura_options = ObscuraLaunchOptions {
@@ -1137,24 +1196,11 @@ impl BrowserManager {
                 };
                 let ob = launch_obscura(&obscura_options).await?;
                 let url = ob.ws_url.clone();
-                (url, BrowserProcess::Obscura(ob))
+                (url, BrowserProcess::Obscura(ob), None)
             }
             _ => {
-                let mut launch =
-                    tokio::task::spawn_blocking(move || launch_chrome(&options, deadline));
-                let chrome = match tokio::time::timeout_at(deadline.into(), &mut launch).await {
-                    Ok(Ok(Ok(chrome))) => chrome,
-                    Ok(Ok(Err(error))) => return Err(error),
-                    Ok(Err(join)) => return Err(format!("Chrome launch task failed: {}", join)),
-                    Err(_) => {
-                        tokio::spawn(async move {
-                            let _ = launch.await;
-                        });
-                        return Err(chrome_startup_timeout());
-                    }
-                };
-                let url = chrome.ws_url.clone();
-                (url, BrowserProcess::Chrome(chrome))
+                let (chrome, client) = launch_chrome_with_graphics(options, deadline).await?;
+                (chrome.ws_url.clone(), BrowserProcess::Chrome(chrome), Some(client))
             }
         };
 
@@ -1163,8 +1209,7 @@ impl BrowserManager {
         } else if engine == "obscura" {
             initialize_obscura_manager(ws_url, process).await?
         } else {
-            let client =
-                Arc::new(within_launch_deadline(deadline, CdpClient::connect(&ws_url)).await?);
+            let client = chrome_client.ok_or("Missing Chrome client")?;
             let mut manager = Self {
                 client,
                 browser_process: Some(process),

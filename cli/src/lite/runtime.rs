@@ -50,6 +50,7 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
         flags.push(format!("--window-size={w},{h}"));
     }
     let mut opts = vec![
+        ("BROWSERLITE_KERNEL".into(), v.to_owned()),
         ("BROWSERLITE_OWNER".into(), std::process::id().to_string()),
         ("AGENT_BROWSER_SESSION".into(), id.to_string()),
         (

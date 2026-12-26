@@ -529,6 +529,15 @@ pub struct LaunchOptions {
 }
 
 impl LaunchOptions {
+    pub(crate) fn managed_chromix(&self) -> bool {
+        cfg!(windows)
+            && std::env::var_os("BROWSERLITE_ENV").is_some()
+            && std::env::var("BROWSERLITE_KERNEL").as_deref() == Ok(crate::lite::bundle::VERSION)
+            && self.executable_path.as_deref().and_then(|exe| Path::new(exe).parent()).is_some_and(|dir| {
+                dir.join("vk_swiftshader.dll").is_file() && dir.join("vk_swiftshader_icd.json").is_file()
+            })
+    }
+
     /// Whether Chrome will actually run headless after applying launch rules.
     ///
     /// Extensions force headed mode because Chrome does not inject their
@@ -686,7 +695,10 @@ fn build_chrome_args_in(
         // prevents silent crashes in environments where GPU drivers are
         // missing or restricted (VMs, containers, some cloud machines)
         // while preserving WebGL support.  Playwright uses the same flag.
-        args.push("--enable-unsafe-swiftshader".to_string());
+        // Managed Chromix selects its backend after checking native WebGL.
+        if !options.managed_chromix() {
+            args.push("--enable-unsafe-swiftshader".to_string());
+        }
     }
 
     if let Some(ref proxy) = options.proxy {

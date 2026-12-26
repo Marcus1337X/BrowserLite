@@ -316,6 +316,28 @@ def browser():
         return result
     check("automatic browser locale, time zone and network API",regional)
 
+    def webgl():
+        result=js("""(() => {
+            const c=document.createElement('canvas');
+            c.width=c.height=1;
+            const gl=c.getContext('webgl');
+            if (!gl) return null;
+            const pixel=new Uint8Array(4);
+            gl.clearColor(1,0,0,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            const error=gl.getError();
+            gl.getExtension('WEBGL_lose_context')?.loseContext();
+            return {pixel:Array.from(pixel),error};
+        })()""")
+        assert result and result["error"]==0,result
+        assert all(abs(a-b)<=2 for a,b in zip(result["pixel"],[255,0,0,255])),result
+        summary=debug("BrowserLite.summary")["result"]["value"]
+        assert summary.get("vendor") and summary.get("renderer") and summary.get("webgl"),summary
+        assert debug("BrowserLite.fingerprint")["result"]["value"].get("gpu")
+        return result
+    check("WebGL clear, pixel readback and monitor graphics fields",webgl)
+
     def optional_fields():
         # The fixture can deny graphics even when the host supports it.
         js("window.originalContext=HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind.startsWith('webgl')?null:window.originalContext.call(this,kind,...args)};true")

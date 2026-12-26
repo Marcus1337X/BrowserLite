@@ -33,7 +33,7 @@ component WindowButton inherits Rectangle {
         : hit.has-hover ? root.hover-color : transparent;
     Image {
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        width: 12px; height: 12px; source: root.glyph; image-fit: contain;
+        width: 14px; height: 14px; source: root.glyph; image-fit: contain;
         colorize: hit.pressed ? (root.danger ? #8b4040 : #17191c)
             : hit.has-hover ? (root.danger ? #b45353 : #272a30) : #555b64;
     }

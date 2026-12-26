@@ -2,12 +2,9 @@
 import base64
 import hashlib
 import json
-import os
-import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 PAGE = """<!doctype html><html lang="en"><meta charset=utf-8><title>BrowserLite Lab</title>
 <link rel="icon" href="data:,"><h1>BrowserLite Lab</h1>
@@ -63,6 +60,8 @@ class Fixture(BaseHTTPRequestHandler):
         p = self.path
         if p == "/":
             self.send(PAGE, "text/html;charset=utf-8")
+        elif p == "/exit-test":
+            self.send(b'{"ip":"192.0.2.5","country_code":"DE","timezone":"Europe/Berlin"}',"application/json")
         elif p == "/frame":
             self.send(b"<h2>Inside</h2>", "text/html")
         elif p == "/download":

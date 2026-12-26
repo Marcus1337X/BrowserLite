@@ -3,6 +3,7 @@ import base64
 import gzip
 import hashlib
 import json
+import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -217,42 +218,46 @@ def run(web, js, call, check, ident, base, root):
     for path in ("large", "paced"):
         verify_large(path)
 
-    sizes = js("""(async()=>{
-        const sizes=[];
-        for(let i=0;i<10;i++){
-            const r=await fetch('/repeat/'+i);
-            sizes.push((await r.arrayBuffer()).byteLength);
-        }
-        return sizes;
-    })()""")
-    # Browser completion precedes durable capture. Check the actual final
-    # state and measure backlog separately, without retrying any request.
-    ended = time.monotonic()
-    while True:
-        repeated = pages("bodies",url="/repeat/")
-        settled = len(repeated)>=10 and all(r["error"]!="capture pending or interrupted" for r in repeated)
-        if settled or time.monotonic()-ended>20:
-            break
-        time.sleep(.25)
-    print("Rapid capture drain seconds",round(time.monotonic()-ended,2))
-    counts = {method:len(pages("timeline",url="/repeat/",config={"event":"Network."+method}))
-              for method in ("requestWillBeSent","responseReceived","loadingFinished")}
-    print("Rapid timeline counts", counts)
-    check("all rapid lifecycle events",all(n==10 for n in counts.values()))
-    print("Rapid sequence",[(r["url"].split("/")[-1],r["bytes"],r["error"]) for r in repeated])
-    verified = {r["url"] for r in repeated if matches(r,BINARY)}
-    print("Rapid 8 MiB browser sizes",sizes,"captured", [r["bytes"] for r in repeated])
-    print("Rapid capture errors",Counter(r["error"] for r in repeated))
-    check("ten rapid browser downloads", sizes==[len(BINARY)]*10)
-    check("ten rapid captures",len(repeated)==10 and verified=={base+"/repeat/"+str(i) for i in range(10)})
+    extended = os.environ.get("EXTENDED_NETWORK")=="true"
+    for group in range(10 if extended else 1):
+        prefix = f"/repeat/{group}/"
+        sizes = js("""(async()=>{
+            const sizes=[];
+            for(let i=0;i<10;i++){
+                const r=await fetch(PREFIX+i);
+                sizes.push((await r.arrayBuffer()).byteLength);
+            }
+            return sizes;
+        })()""".replace("PREFIX",json.dumps(prefix)))
+        # Browser completion precedes durable capture. Check the actual final
+        # state and measure backlog separately, without retrying any request.
+        ended = time.monotonic()
+        while True:
+            repeated = pages("bodies",url=prefix)
+            settled = len(repeated)>=10 and all(r["error"]!="capture pending or interrupted" for r in repeated)
+            if settled or time.monotonic()-ended>20:
+                break
+            time.sleep(.25)
+        print("Rapid capture drain seconds",round(time.monotonic()-ended,2))
+        counts = {method:len(pages("timeline",url=prefix,config={"event":"Network."+method}))
+                  for method in ("requestWillBeSent","responseReceived","loadingFinished")}
+        print("Rapid timeline counts", counts)
+        check("all rapid lifecycle events",all(n==10 for n in counts.values()))
+        print("Rapid sequence",[(r["url"].split("/")[-1],r["bytes"],r["error"]) for r in repeated])
+        verified = {r["url"] for r in repeated if matches(r,BINARY)}
+        print("Rapid 8 MiB browser sizes",sizes,"captured", [r["bytes"] for r in repeated])
+        print("Rapid capture errors",Counter(r["error"] for r in repeated))
+        check("ten rapid browser downloads", sizes==[len(BINARY)]*10)
+        check("ten rapid captures",len(repeated)==10 and verified=={base+prefix+str(i) for i in range(10)})
 
-    for i in range(30):
+    cycles = 100 if extended else 30
+    for i in range(cycles):
         app("record_stop")
         assert fetch("paused/"+str(i))=="/paused/"+str(i)
         app("record_start")
         assert fetch("resumed/"+str(i))=="/resumed/"+str(i)
     time.sleep(1)
-    for label, expected_count in [("paused",0),("resumed",30)]:
+    for label, expected_count in [("paused",0),("resumed",cycles)]:
         path = "/"+label+"/"
         bodies = pages("bodies",url=path)
         requests = pages("timeline",url=path,config={"event":"Network.requestWillBeSent"})

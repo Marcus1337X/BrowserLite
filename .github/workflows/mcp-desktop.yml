@@ -13,6 +13,10 @@ on:
         description: Run network integrity and stability checks only
         type: boolean
         default: false
+      extended_network:
+        description: Include 100 fast 8 MiB transfers and 100 recording cycles in network mode
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -35,6 +39,7 @@ jobs:
           PYTHONUTF8: '1'
           ALL_TOOLS: ${{ inputs.all_tools }}
           NETWORK_ONLY: ${{ inputs.network_only }}
+          EXTENDED_NETWORK: ${{ inputs.extended_network }}
         run: |
           $p='dist/BrowserLite-windows-x64.zip'
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}

@@ -71,7 +71,10 @@ def click(x, y, right=False):
     for message, flags in [(0x200, 0), (0x204 if right else 0x201, 2 if right else 1),
                            (0x205 if right else 0x202, 0)]:
         assert user.PostMessageW(hwnd, message, flags, point)
-        time.sleep(.18)
+        # Keep press and release in the same UI update, even if the model refreshes.
+        if message == 0x200:
+            time.sleep(.08)
+    time.sleep(.4)
 
 
 def envs():
@@ -126,6 +129,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         wait(ready, 70)
         assert not envs()
         hwnd = wintypes.HWND(windows[0])
+        # Windows runners can start with the bottom/right edges off screen.
+        sw, sh = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+        assert user.SetWindowPos(hwnd, 0, 0, 0, min(sw, 1000), min(sh - 48, 760), 4)
+        time.sleep(.5)
         rect = wintypes.RECT()
         assert user.GetClientRect(hwnd, ctypes.byref(rect))
         scale = user.GetDpiForWindow(hwnd)/96
@@ -139,7 +146,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         click(first_tab + 3 * (90 + gap), 16)
         command_y = 32 + bar + (height - 32 - 2 * bar) / 6 + 21.5
         previous = user.GetClipboardSequenceNumber()
-        click(80, command_y)
+        click(260, command_y)
         wait(lambda: user.GetClipboardSequenceNumber() != previous)
         assert config.read_text(encoding="utf8") == original
         clipboard = user.GetClipboardSequenceNumber()

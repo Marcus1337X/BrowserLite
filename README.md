@@ -87,6 +87,7 @@ args = ["--mcp"]
 
 - 用 `{"action":"edit","id":123456,"config":{"width":1280,"height":720}}` 设置启动尺寸。宽高须成对填写正整数，同时设为 null 恢复默认。运行时修改需要重启环境。预览缩放不影响环境尺寸。
 - BrowserLite MCP 不提供手动定位、设备模拟、独立视口覆盖、视频录屏和账号密码库。仍支持请求头、临时 HTTP 认证、Cookie、登录状态、React 调试和 WebMCP。
+- 环境不加载 Agent Browser 插件或 Chrome 扩展。MCP 不提供 Dashboard、Skills、画中画、独立推流、聊天、上游安装与诊断、外部 Chrome 配置枚举或连接。只读预览仍从 GUI 的「画面」进入。
 - 流程统一使用当前环境的 log、flow_save、flows 和 replay。上游实验性流程文件不会自动转换，旧文件仍保留。批量命令和历史步骤回放同样受工具范围限制。
 
 ## 云端功能验收

@@ -28,7 +28,7 @@ fn daemon_alive(id: i64) -> bool {
         .is_some_and(crate::connection::is_pid_alive)
 }
 pub(super) fn launch_flags(v: &str, cfg: &Value) -> Result<Vec<String>> {
-    let mut flags = vec![];
+    let mut flags = vec!["--disable-extensions".to_string()];
     if v == bundle::VERSION && cfg["mode"] == "default" {
         flags.push("--fingerprint=off".to_string());
     }

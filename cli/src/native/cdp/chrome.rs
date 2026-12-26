@@ -347,10 +347,6 @@ fn write_xauth_file(path: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-/// True when the launch will effectively run headed and therefore needs a
-/// display. This must track `build_chrome_args`: extensions suppress
-/// `--headless=new` (content scripts are not injected headless), so a
-/// nominally headless launch with extensions is headed in practice.
 fn xvfb_applicable(options: &LaunchOptions) -> bool {
     !options.effectively_headless()
 }
@@ -552,16 +548,8 @@ impl LaunchOptions {
                 })
     }
 
-    /// Whether Chrome will actually run headless after applying launch rules.
-    ///
-    /// Extensions force headed mode because Chrome does not inject their
-    /// content scripts under `--headless=new`.
     pub(crate) fn effectively_headless(&self) -> bool {
         self.headless
-            && !self
-                .extensions
-                .as_ref()
-                .is_some_and(|exts| !exts.is_empty())
     }
 }
 
@@ -615,6 +603,9 @@ fn build_chrome_args_in(
     options: &LaunchOptions,
     inside_macos_sandbox: bool,
 ) -> Result<ChromeArgs, String> {
+    if options.extensions.as_ref().is_some_and(|exts| !exts.is_empty()) {
+        return Err("BrowserLite does not support extensions".into());
+    }
     // Chrome only honors the last --enable-features switch on the command
     // line, so every feature must be collected into a single flag.
     let mut enable_features: Vec<String> = vec![
@@ -637,6 +628,13 @@ fn build_chrome_args_in(
     // resolves as disabled.
     let mut user_args: Vec<String> = Vec::new();
     for arg in &options.args {
+        let switch = arg.split('=').next().unwrap_or_default().trim_start_matches(['-', '/']);
+        if matches!(switch.to_ascii_lowercase().as_str(),
+            "load-extension" | "disable-extensions-except" | "load-component-extension"
+                | "enable-extensions")
+        {
+            return Err("BrowserLite does not support extensions".into());
+        }
         if let Some(values) = arg.strip_prefix("--enable-features=") {
             for feature in values.split(',').map(str::trim).filter(|f| !f.is_empty()) {
                 if !enable_features.iter().any(|f| f == feature) {
@@ -694,8 +692,6 @@ fn build_chrome_args_in(
 
     let effectively_headless = options.effectively_headless();
 
-    // Extensions require headed mode in native Chrome (content scripts are not
-    // injected in headless mode).  Skip --headless when extensions are loaded.
     if effectively_headless {
         args.push("--headless=new".to_string());
         // Linux paints native scrollbars into viewport screenshots unless
@@ -750,14 +746,6 @@ fn build_chrome_args_in(
     if options.allow_file_access {
         args.push("--allow-file-access-from-files".to_string());
         args.push("--allow-file-access".to_string());
-    }
-
-    if let Some(ref exts) = options.extensions {
-        if !exts.is_empty() {
-            let ext_list = exts.join(",");
-            args.push(format!("--load-extension={}", ext_list));
-            args.push(format!("--disable-extensions-except={}", ext_list));
-        }
     }
 
     let has_window_size = options
@@ -3844,13 +3832,6 @@ exec sleep 60
             headless: false,
             ..Default::default()
         }));
-        // Nominally headless with extensions: build_chrome_args suppresses
-        // --headless, so this runs headed and needs a display too.
-        assert!(xvfb_applicable(&LaunchOptions {
-            headless: true,
-            extensions: Some(vec!["/tmp/ext".to_string()]),
-            ..Default::default()
-        }));
         // An empty extension list does not force headed mode.
         assert!(!xvfb_applicable(&LaunchOptions {
             headless: true,
@@ -3860,14 +3841,14 @@ exec sleep 60
     }
 
     #[test]
-    fn test_effectively_headless_tracks_extension_forced_headed_mode() {
+    fn test_legacy_extensions_do_not_change_headless_mode() {
         assert!(LaunchOptions::default().effectively_headless());
         assert!(!LaunchOptions {
             headless: false,
             ..Default::default()
         }
         .effectively_headless());
-        assert!(!LaunchOptions {
+        assert!(LaunchOptions {
             headless: true,
             extensions: Some(vec!["/tmp/ext".to_string()]),
             ..Default::default()
@@ -3931,52 +3912,21 @@ exec sleep 60
     }
 
     #[test]
-    fn test_build_args_headless_with_extensions_skips_headless_flag() {
-        let opts = LaunchOptions {
-            headless: true,
-            extensions: Some(vec!["/tmp/my-ext".to_string()]),
-            ..Default::default()
-        };
-        let result = build_chrome_args(&opts).unwrap();
-        assert!(
-            !result.args.iter().any(|a| a.contains("--headless")),
-            "headless flag should be omitted when extensions are present"
-        );
-        assert!(
-            !result.args.iter().any(|a| a == "--hide-scrollbars"),
-            "scrollbars should remain visible when extensions force headed mode"
-        );
-        assert!(
-            !result.args.iter().any(|a| a.contains("--window-size")),
-            "window-size should be omitted when extensions force headed mode"
-        );
-        assert!(result
-            .args
-            .iter()
-            .any(|a| a.starts_with("--load-extension=")));
-        if let Some(ref dir) = result.temp_user_data_dir {
-            let _ = std::fs::remove_dir_all(dir);
+    fn browserlite_rejects_extension_paths_and_switches() {
+        for headless in [true, false] {
+            let opts = LaunchOptions {
+                headless,
+                extensions: Some(vec!["/tmp/my-ext".to_string()]),
+                ..Default::default()
+            };
+            assert!(build_chrome_args(&opts).is_err());
         }
-    }
-
-    #[test]
-    fn test_build_args_headed_with_extensions_no_headless_flag() {
-        let opts = LaunchOptions {
-            headless: false,
-            extensions: Some(vec!["/tmp/my-ext".to_string()]),
-            ..Default::default()
-        };
-        let result = build_chrome_args(&opts).unwrap();
-        assert!(
-            !result.args.iter().any(|a| a.contains("--headless")),
-            "headless flag should not be present in headed mode"
-        );
-        assert!(result
-            .args
-            .iter()
-            .any(|a| a.starts_with("--load-extension=")));
-        if let Some(ref dir) = result.temp_user_data_dir {
-            let _ = std::fs::remove_dir_all(dir);
+        for arg in ["--load-extension=/tmp/ext", "--disable-extensions-except=/tmp/ext"] {
+            let opts = LaunchOptions {
+                args: vec![arg.to_string()],
+                ..Default::default()
+            };
+            assert!(build_chrome_args(&opts).is_err());
         }
     }
 

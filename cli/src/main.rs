@@ -1966,6 +1966,10 @@ fn shutdown_daemon_runtime(rt: tokio::runtime::Runtime) {
 }
 
 fn main() {
+    // These settings are also read directly by the daemon before flag parsing.
+    env::remove_var("AGENT_BROWSER_EXTENSIONS");
+    env::set_var("AGENT_BROWSER_PLUGINS", "[]");
+    env::remove_var("AGENT_BROWSER_DASHBOARD");
     if env::args_os().nth(1).is_some_and(|x| x == "--prepare") {
         if let Err(e) = lite::bundle::prepare() {
             println!("{e}");
@@ -2059,6 +2063,11 @@ fn main() {
         flags::allow_unusable_security_config();
     }
     let mut flags = parse_flags(&args);
+    flags.extensions.clear();
+    flags.plugins.clear();
+    if lite::enabled() {
+        flags.args = None;
+    }
     if flags.restore_uses_session {
         flags.restore = Some(flags.session.clone());
     }
@@ -2066,6 +2075,14 @@ fn main() {
         env::set_var("AGENT_BROWSER_NAMESPACE", namespace);
     }
     let mut clean = clean_args(&args);
+    if flags.cli_extensions
+        || clean.first().is_some_and(|cmd| {
+            mcp::removed_command(cmd) || (cmd == "mcp" && !lite::enabled())
+        })
+    {
+        eprintln!("Unsupported BrowserLite command or extension. Use --mcp for BrowserLite MCP.");
+        exit(1);
+    }
     tls::configure_process(&flags);
 
     let options = flags::before_end_of_options(&clean);

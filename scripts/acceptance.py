@@ -267,7 +267,11 @@ def browser():
                 "agent_browser_react_tree","agent_browser_webmcp_list"} <= names
         assert not any(n.startswith(("agent_browser_auth_","agent_browser_record_",
                                      "agent_browser_flow_")) for n in names)
-        for suffix in ("set_geo","set_device","device","set_viewport"):
+        for suffix in ("set_geo","set_device","device","set_viewport",
+                       "plugin_add","plugin_list","plugin_show","plugin_run",
+                       "dashboard_start","dashboard_stop","skills_list","skills_get","skills_path",
+                       "stream_enable","stream_disable","stream_status","pip","pip_stop",
+                       "chat","install","upgrade","doctor","profiles","connect"):
             assert "agent_browser_"+suffix not in names
         print("BrowserLite MCP tool count",len(names))
     check("MCP tool scope and pagination",tool_surface)
@@ -596,6 +600,10 @@ def browser():
         eventually(lambda:js("!localStorage.getItem('fixture') && !document.cookie.includes('fixture=')"))
         previous=js("[innerWidth,innerHeight]")
         for name,args in [
+            ("agent_browser_plugin_list",{}),
+            ("agent_browser_skills_list",{}),
+            ("agent_browser_batch",dict(commands=[["plugins","list"]])),
+            ("agent_browser_batch",dict(commands=[["stream","status"]])),
             ("agent_browser_set_viewport",dict(width=720,height=480)),
             ("agent_browser_batch",dict(commands=[["set","viewport","720","480"]])),
             ("browserlite_debug",dict(method="Emulation.setDeviceMetricsOverride",

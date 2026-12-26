@@ -749,11 +749,39 @@ fn handle_request(
     }
 }
 
-// Keep the upstream CLI independent of BrowserLite's environment policy.
+// Apply the same exclusions to direct CLI commands and MCP batches.
+pub(crate) fn removed_command(command: &str) -> bool {
+    matches!(
+        command,
+        "plugin" | "plugins" | "dashboard" | "skills" | "pip" | "stream" | "chat"
+            | "install" | "upgrade" | "doctor" | "profiles" | "connect"
+    )
+}
+
 pub(crate) fn lite_tool_allowed(name: &str) -> bool {
     !matches!(
         name,
-        TOOL_SET_VIEWPORT
+        TOOL_PLUGIN_ADD
+            | TOOL_PLUGIN_LIST
+            | TOOL_PLUGIN_SHOW
+            | TOOL_PLUGIN_RUN
+            | TOOL_DASHBOARD_START
+            | TOOL_DASHBOARD_STOP
+            | TOOL_SKILLS_LIST
+            | TOOL_SKILLS_GET
+            | TOOL_SKILLS_PATH
+            | TOOL_PIP
+            | TOOL_PIP_STOP
+            | TOOL_STREAM_ENABLE
+            | TOOL_STREAM_DISABLE
+            | TOOL_STREAM_STATUS
+            | TOOL_CHAT
+            | TOOL_INSTALL
+            | TOOL_UPGRADE
+            | TOOL_DOCTOR
+            | TOOL_PROFILES
+            | TOOL_CONNECT
+            | TOOL_SET_VIEWPORT
             | TOOL_SET_DEVICE
             | TOOL_DEVICE
             | TOOL_SET_GEO
@@ -792,7 +820,8 @@ pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static s
         for step in args["commands"].as_array().into_iter().flatten() {
             let command = step[0].as_str().unwrap_or_default();
             let sub = step[1].as_str().unwrap_or_default();
-            if matches!(command, "auth" | "flow" | "record" | "device" | "batch")
+            if removed_command(command)
+                || matches!(command, "auth" | "flow" | "record" | "device" | "batch")
                 || (command == "set"
                     && matches!(
                         sub,
@@ -811,6 +840,9 @@ fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, Proto
     if crate::lite::enabled() {
         tools.retain(|tool| tool["name"].as_str().is_some_and(lite_tool_allowed));
         for tool in &mut tools {
+            if tool["name"] == TOOL_OPEN {
+                tool["description"] = json!("Open a URL in the selected BrowserLite environment.");
+            }
             if let Some(props) = tool["inputSchema"]["properties"].as_object_mut() {
                 props.remove("capture");
                 props.remove("extraArgs");
@@ -951,7 +983,9 @@ fn tool_profile_summaries() -> Vec<Value> {
             "name": profile.name(),
             "description": description,
             "toolCount": tool_count,
-            "usage": format!("agent-browser mcp --tools {}", profile.name()),
+            "usage": if lite { "BrowserLite.exe --mcp".to_string() } else {
+                format!("agent-browser mcp --tools {}", profile.name())
+            },
         })
     })
     .collect()
@@ -6261,6 +6295,18 @@ mod tests {
             assert!(lite_tool_allowed(&format!("agent_browser_{name}")));
         }
         for step in [
+            json!(["plugin", "run"]),
+            json!(["plugins", "list"]),
+            json!(["dashboard", "start"]),
+            json!(["skills", "get"]),
+            json!(["stream", "enable"]),
+            json!(["pip"]),
+            json!(["connect", "9222"]),
+            json!(["chat"]),
+            json!(["install"]),
+            json!(["upgrade"]),
+            json!(["doctor"]),
+            json!(["profiles"]),
             json!(["record", "start"]),
             json!(["set", "viewport", "800", "600"]),
             json!(["set", "geolocation", "0", "0"]),

@@ -184,7 +184,13 @@ fn clear_observations(c: &Connection, id: i64) -> Result<()> {
     )?;
     Ok(())
 }
-fn check_region(patch: &serde_json::Map<String, Value>) -> Result<()> {
+fn check_patch(patch: &serde_json::Map<String, Value>) -> Result<()> {
+    if ["plugin", "plugins", "extension", "extensions"]
+        .iter()
+        .any(|k| patch.contains_key(*k))
+    {
+        return Err("不支持插件或浏览器扩展".into());
+    }
     if ["language", "timezone", "locale", "region"]
         .iter()
         .any(|k| patch.contains_key(*k))
@@ -297,7 +303,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             let previous = cfg.clone();
             if let Some(config) = a.get("config") {
                 let mut patch = config.as_object().ok_or("配置格式无效")?.clone();
-                check_region(&patch)?;
+                check_patch(&patch)?;
                 if patch.contains_key("width") != patch.contains_key("height") {
                     return Err("请同时设置视口宽度和高度".into());
                 }
@@ -370,6 +376,16 @@ mod proxy;
 mod runtime;
 pub use monitor::gui;
 pub use runtime::*;
+
+#[test]
+fn environments_exclude_plugins_and_extensions() {
+    for key in ["plugin", "plugins", "extension", "extensions"] {
+        let patch = json!({(key): ["unused"]});
+        assert!(check_patch(patch.as_object().unwrap()).is_err());
+    }
+    let flags = runtime::launch_flags(bundle::VERSION, &json!({})).unwrap();
+    assert!(flags.iter().any(|s| s == "--disable-extensions"));
+}
 
 #[test]
 fn viewport_uses_paired_environment_dimensions() {

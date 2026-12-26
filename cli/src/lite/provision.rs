@@ -103,7 +103,7 @@ pub(super) fn create(c: &mut Connection, config: &Value) -> Result<(i64, Value)>
     let mut cfg = json!({"kernel":bundle::VERSION,"mode":"random"});
     if !config.is_null() {
         let patch = config.as_object().ok_or("配置格式无效")?;
-        check_region(patch)?;
+        check_patch(patch)?;
         cfg.as_object_mut().unwrap().extend(patch.clone());
     }
     validate_config(c, &mut cfg)?;

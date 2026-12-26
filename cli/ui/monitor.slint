@@ -25,13 +25,17 @@ component Dot inherits Rectangle {
     background: root.pending ? #e98a10 : root.active ? #23af69 : #949ba7; }
 }
 component WindowButton inherits Rectangle {
-    in property <color> tint;
+    in property <bool> danger;
     in property <image> glyph;
     callback activate();
-    background: root.tint;
-    Rectangle { background: hit.pressed ? #00000024 : hit.has-hover ? #ffffff22 : transparent; }
-    Image { width: 20px; height: 20px; source: root.glyph; image-fit: contain; }
-    hit := TouchArea { clicked => { root.activate(); } mouse-cursor: pointer; }
+    background: transparent;
+    Image {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: 12px; height: 12px; source: root.glyph; image-fit: contain;
+        colorize: hit.pressed ? (root.danger ? #8b4040 : #17191c)
+            : hit.has-hover ? (root.danger ? #b45353 : #272a30) : #555b64;
+    }
+    hit := TouchArea { clicked => { root.activate(); } }
 }
 component Badge inherits Rectangle {
     in property <image> glyph;
@@ -190,7 +194,8 @@ export component Monitor inherits Window {
     private property <Profile> current: profiles[selection];
     private property <length> side: clamp(root.width * 0.2094,184px,218px);
     private property <length> bar: clamp(root.height * 0.0854,48px,67px);
-    private property <length> top: clamp(root.height * 0.0792,48px,62px);
+    private property <length> top: 32px;
+    private property <length> caption-button: 46px;
     private property <length> mx;
     private property <length> my;
     in-out property <int> menu-index: -1;
@@ -223,39 +228,53 @@ export component Monitor inherits Window {
         }
     }
     Rectangle {
-        border-radius: 13px; background: #fdfdfe; clip: true;
+        border-radius: root.maximized ? 0px : 8px; background: #fdfdfe; clip: true;
         Rectangle {
             y: 0; height: root.top; background: #f6f6f6;
             TouchArea {
                 moved => { if self.pressed && !root.maximized { root.move-by((self.mouse-x - self.pressed-x)/1px,(self.mouse-y - self.pressed-y)/1px); } }
                 double-clicked => { root.maximized = !root.maximized; }
             }
-            HorizontalLayout {
-                x: 0; y: 0; height: root.top; width: root.top * 3 + 123px; spacing: 0px; padding: 0px;
-                WindowButton { width: root.top; tint: #fb6058; glyph: @image-url("art/window-close.svg"); activate => { root.close-window(); } }
-                WindowButton { width: root.top; tint: #ffbd44; glyph: @image-url("art/window-minimize.svg"); activate => { root.minimized = true; } }
-                WindowButton { width: root.top; tint: #2ac740; glyph: @image-url("art/window-maximize.svg"); activate => { root.maximized = !root.maximized; } }
-                Rectangle { width: 13px; }
-                Label { text: "BrowserLite"; font-family: "Segoe UI"; font-weight: 700; font-size: root.width < 930px ? 16px : 19px; horizontal-stretch: 1; }
+            Rule { y: parent.height - 1px; }
+            Label {
+                x: 16px; width: root.caption-button * 3 - self.x; height: parent.height;
+                text: "BrowserLite"; font-family: "Segoe UI"; font-weight: 600; font-size: 16px;
             }
             HorizontalLayout {
-                x: root.side; width: root.width - root.side; alignment: center;
+                x: root.caption-button * 3; width: parent.width - 2 * self.x;
+                y: 0; height: parent.height; alignment: center;
                 spacing: clamp((root.width - 788px) / 4, 8px, 26px);
                 for tab[i] in ["环境","画面","日志","连接"]: Rectangle {
                     width: 90px;
                     HorizontalLayout {
                         spacing: 8px; alignment: center;
-                        Icon { width: 19px; source: i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/screen.svg") : i == 2 ? @image-url("art/history.svg") : @image-url("art/plug.svg"); }
-                        Label { text: tab; font-weight: 600; color: i == root.page || nav.has-hover ? #20232a : #676c75; }
+                        Icon { width: 16px; source: i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/screen.svg") : i == 2 ? @image-url("art/history.svg") : @image-url("art/plug.svg"); }
+                        Label { text: tab; font-size: 14px; font-weight: 600; color: i == root.page || nav.has-hover ? #20232a : #676c75; }
                     }
-                    if i == root.page: Rectangle { width: 70px; height: 3px; y: parent.height - 3px; background: #525a67; }
+                    if i == root.page: Rectangle { width: 58px; height: 2px; y: parent.height - 2px; background: #525a67; }
                     nav := TouchArea { mouse-cursor: pointer; clicked => {
                         if i == 3 || (i == 0 && root.page == 0) {root.choose(-1);}
                         root.page = i;
                     } }
                 }
             }
-            Rule { x: root.top * 3; width: parent.width - self.x; y: parent.height - 1px; }
+            HorizontalLayout {
+                x: parent.width - self.width; y: 0;
+                width: root.caption-button * 3; height: parent.height; spacing: 0px; padding: 0px;
+                WindowButton {
+                    width: root.caption-button; glyph: @image-url("art/window-minimize.svg");
+                    activate => { root.minimized = true; }
+                }
+                WindowButton {
+                    width: root.caption-button;
+                    glyph: root.maximized ? @image-url("art/window-restore.svg") : @image-url("art/window-maximize.svg");
+                    activate => { root.maximized = !root.maximized; }
+                }
+                WindowButton {
+                    width: root.caption-button; danger: true; glyph: @image-url("art/window-close.svg");
+                    activate => { root.close-window(); }
+                }
+            }
         }
         if root.page == 0 || root.page == 2: Rectangle {
             x: 0; y: root.top; width: root.side; height: root.height - root.top - root.bar;

@@ -414,7 +414,7 @@ def browser():
                     assert user.PostMessageW(hwnd,message,flags,point)
                     time.sleep(.12)
             width,height=rect.right/scale,rect.bottom/scale
-            row=max(48,min(62,height*.0792))+max(48,min(67,height*.0854))+30
+            row=32+max(48,min(67,height*.0854))+30
             click(80,row,True)
             click(120,row+22)
             click(width/2+177,height/2+25)

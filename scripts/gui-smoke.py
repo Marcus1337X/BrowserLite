@@ -103,7 +103,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         scale = user.GetDpiForWindow(hwnd)/96
         width, height = rect.right/scale, rect.bottom/scale
         bar = max(48, min(67, height*.0854))
-        row = max(48, min(62, height*.0792)) + bar + 30
+        row = 32 + bar + 30
         mid = width/2
         print("Ready", width, height, scale)
         click(90, height - bar * 1.5)
@@ -192,11 +192,28 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         click(mid + 65, height/2 + 41)
         wait(lambda: not envs())
         print("Confirm removal and empty list passed")
+
+        def caption_button(from_right):
+            assert user.GetClientRect(hwnd, ctypes.byref(rect))
+            click(rect.right / scale - (from_right + .5) * 46, 16)
+
+        caption_button(1)
+        wait(lambda: user.IsZoomed(hwnd))
+        caption_button(1)
+        wait(lambda: not user.IsZoomed(hwnd))
+        caption_button(2)
+        wait(lambda: user.IsIconic(hwnd))
+        user.ShowWindow(hwnd, 9)  # SW_RESTORE
+        wait(lambda: not user.IsIconic(hwnd))
+        caption_button(0)
+        assert gui.wait(timeout=10) == 0
+        print("Maximize, restore, minimize and close passed")
     finally:
-        if windows:
-            user.PostMessageW(wintypes.HWND(windows[0]), 0x10, 0, 0)
-        else:
-            gui.terminate()
+        if gui.poll() is None:
+            if windows:
+                user.PostMessageW(wintypes.HWND(windows[0]), 0x10, 0, 0)
+            else:
+                gui.terminate()
         gui.wait(timeout=10)
         server.shutdown()
     assert gui.returncode == 0

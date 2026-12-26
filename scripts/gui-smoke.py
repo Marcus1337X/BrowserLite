@@ -9,6 +9,8 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import tempfile
+import tomllib
 import time
 
 exe = Path(sys.argv[1]).resolve()
@@ -90,10 +92,15 @@ def call(action, **args):
     return json.loads(mcp.stdout.readline())["result"]
 
 
-with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.TemporaryDirectory() as sandbox:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     os.environ["BROWSERLITE_TEST_PORT"] = str(server.server_port)
-    gui = subprocess.Popen([exe, "--gui"])
+    codex_home = Path(sandbox) / "测试 Codex"
+    codex_home.mkdir()
+    config = codex_home / "config.toml"
+    original = '[mcp_servers.other]\ncommand = "other"\n'
+    config.write_text(original, encoding="utf8")
+    gui = subprocess.Popen([exe, "--gui"], env=dict(os.environ, CODEX_HOME=str(codex_home)))
     try:
         wait(ready, 70)
         assert not envs()
@@ -106,6 +113,22 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         row = 32 + bar + 30
         mid = width/2
         print("Ready", width, height, scale)
+        gap = max(8, min(26, (width - 788) / 4))
+        click(mid + 1.5 * (90 + gap), 16)
+        command_y = 32 + bar + (height - 32 - 2 * bar) / 6 + 21.5
+        previous = user.GetClipboardSequenceNumber()
+        click(80, command_y)
+        wait(lambda: user.GetClipboardSequenceNumber() != previous)
+        assert config.read_text(encoding="utf8") == original
+        clipboard = user.GetClipboardSequenceNumber()
+        click(width - 89, command_y)
+        wait(lambda: "BrowserLite" in config.read_text(encoding="utf8"))
+        servers = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]
+        assert servers["other"] == {"command":"other"}
+        assert servers["BrowserLite"] == {"command":str(exe),"args":["--mcp"]}
+        assert user.GetClipboardSequenceNumber() == clipboard
+        print("Copy and one-click setup use separate controls")
+        click(mid - 1.5 * (90 + gap), 16)
         click(90, height - bar * 1.5)
         assert Fixture.collecting.wait(40), "Browser never reached exit detection"
         try:

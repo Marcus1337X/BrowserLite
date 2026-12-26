@@ -208,6 +208,8 @@ export component Monitor inherits Window {
     callback parse-proxy(string);
     callback test-proxy();
     callback update-path(string);
+    callback configure-client(int);
+    in property <int> configuring: -1;
     callback resize-by(float,float);
     callback close-window();
     callback move-by(float,float);
@@ -419,14 +421,46 @@ export component Monitor inherits Window {
                             Label { text: client.connected ? "已连接" : "未连接"; font-size: 15px; color: #62656e; }
                         }
                         Rectangle {
-                            height: 64px; background: cmd.has-hover ? #dce7f4 : #eff1f5;
+                            height: 64px; background: #eff1f5;
                             HorizontalLayout {
-                                padding-left: 16px; padding-right: 18px; spacing: 14px;
+                                padding-left: 16px; padding-right: 14px; spacing: 12px;
                                 Label { text: "›"; font-size: 24px; color: #69727f; }
-                                Text { text: client.command != "" ? client.command : "等待有效路径"; font-family: "Consolas"; font-size: 16px; color: cmd.has-hover ? #0061c5 : #242931; wrap: word-wrap; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
-                                Icon { source: @image-url("art/copy.svg"); }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    command-text := Text {
+                                        x: 0; width: parent.width;
+                                        text: client.command != "" ? client.command : "等待有效路径";
+                                        font-family: "Consolas"; font-size: 15px;
+                                        color: cmd.has-hover && cmd.enabled ? #0061c5 : #242931;
+                                        wrap: word-wrap; overflow: elide; vertical-alignment: center;
+                                    }
+                                    cmd := TouchArea {
+                                        x: 0; width: min(parent.width, command-text.preferred-width);
+                                        height: min(parent.height, command-text.preferred-height);
+                                        y: (parent.height - self.height) / 2;
+                                        enabled: client.command != ""; mouse-cursor: pointer;
+                                        clicked => { root.copy(client.command,"配置命令"); }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 88px;
+                                    Rectangle {
+                                        width: parent.width; height: 32px; border-radius: 7px;
+                                        background: !setup.enabled ? #e1e5ea : setup.pressed ? #c6daee : setup.has-hover ? #d4e6f9 : #ffffff;
+                                        border-width: 1px; border-color: #d3d9e2;
+                                        Label {
+                                            text: root.configuring == i ? "配置中…" : "一键配置";
+                                            color: setup.enabled ? #0965b8 : #747b86;
+                                            font-size: 14px; font-weight: 600; horizontal-alignment: center;
+                                        }
+                                        setup := TouchArea {
+                                            enabled: client.command != "" && root.configuring < 0;
+                                            mouse-cursor: pointer;
+                                            clicked => { root.configure-client(i); }
+                                        }
+                                    }
+                                }
                             }
-                            cmd := TouchArea { enabled: client.command != ""; mouse-cursor: pointer; clicked => {root.copy(client.command,"配置命令");} }
                         }
                     }
                     Rule { y: parent.height - 1px;}

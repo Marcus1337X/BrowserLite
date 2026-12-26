@@ -96,6 +96,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-tungstenite",
+ "toml_edit",
  "url",
  "urlencoding",
  "uuid",

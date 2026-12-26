@@ -3,6 +3,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc, sync::mpsc, time::Duration};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 slint::include_modules!();
+mod client_setup;
 mod preview;
 
 fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
@@ -130,11 +131,15 @@ fn profile(e: &Value, regions: &[Region]) -> Profile {
         groups: model(groups),
     }
 }
-fn commands(ui: &Monitor, path: &str, states: &[bool; 3]) {
+fn executable_path(path: &str) -> Option<String> {
     let path = path.trim().trim_matches('"').replace('/', "\\");
     let valid = Path::new(&path).is_absolute()
         && path.to_ascii_lowercase().ends_with(".exe")
         && !path.contains(['\r', '\n', '"', '<', '>', '|', '?', '*', '‘', '’', '“', '”']);
+    valid.then_some(path)
+}
+fn commands(ui: &Monitor, path: &str, states: &[bool; 3]) {
+    let path = executable_path(path);
     ui.set_clients(model(
         [
             ("Codex", "codex mcp add BrowserLite --"),
@@ -149,7 +154,7 @@ fn commands(ui: &Monitor, path: &str, states: &[bool; 3]) {
         .map(|(i, (name, cmd))| Client {
             name: name.into(),
             connected: states[i],
-            command: if valid {
+            command: if let Some(path) = &path {
                 format!("{cmd} '{}' --mcp", path.replace('\'', "''")).into()
             } else {
                 SharedString::default()
@@ -503,6 +508,33 @@ pub fn gui() -> Result<()> {
     ui.set_path(exe.to_string_lossy().as_ref().into());
     let weak = ui.as_weak();
     ui.on_update_path(move |path| commands(&weak.unwrap(), &path, &online.borrow()));
+    let weak = ui.as_weak();
+    ui.on_configure_client(move |index| {
+        let w = weak.unwrap();
+        if w.get_configuring() >= 0 {
+            return;
+        }
+        let Some(path) = executable_path(&w.get_path()) else {
+            toast(&w, "请检查软件路径");
+            w.set_toast_error(true);
+            return;
+        };
+        w.set_configuring(index);
+        let weak = w.as_weak();
+        std::thread::spawn(move || {
+            let result = client_setup::install(index, &path);
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                w.set_configuring(-1);
+                match result {
+                    Ok(message) => toast(&w, message),
+                    Err(message) => {
+                        toast(&w, message);
+                        w.set_toast_error(true);
+                    }
+                }
+            });
+        });
+    });
     let weak = ui.as_weak();
     ui.on_copy(move |s, label| {
         let ok = arboard::Clipboard::new()

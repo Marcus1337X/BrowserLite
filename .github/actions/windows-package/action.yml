@@ -1,0 +1,17 @@
+name: Package BrowserLite
+description: Embed Chromix, run smoke checks and upload the Windows bundle
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: ./scripts/package.ps1
+    - uses: actions/upload-artifact@v4
+      with:
+        name: BrowserLite-windows-x64
+        compression-level: 0
+        path: |
+          BrowserLite-windows-x64.zip
+          BrowserLite-windows-x64.zip.sha256
+          tests.log
+          smoke.json
+        if-no-files-found: error

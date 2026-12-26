@@ -1,12 +1,18 @@
 name: Windows x64
 on:
   workflow_dispatch:
+    inputs:
+      full:
+        description: Full release optimization, Clippy and workspace regression tests
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 permissions:
   contents: read
 jobs:
   checks:
+    if: github.event_name == 'push' || inputs.full
     runs-on: windows-2022
     env:
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -76,7 +82,20 @@ jobs:
           restore-keys: |
             release-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
             release-msvc-
-      - run: cargo build --locked --release --bin BrowserLite --target x86_64-pc-windows-msvc
+      - name: Build BrowserLite
+        shell: pwsh
+        env:
+          QUICK: ${{ github.event_name == 'workflow_dispatch' && !inputs.full }}
+        run: |
+          $options = @()
+          if ($env:QUICK -eq 'true') {
+            # Only reduce optimization for the application. Reuse release dependencies.
+            $options = @('--config', 'profile.release.package.agent-browser.opt-level=1')
+          }
+          cargo build --locked --release --bin BrowserLite --target x86_64-pc-windows-msvc @options
+      - name: Package iteration build on this runner
+        if: github.event_name == 'workflow_dispatch' && !inputs.full
+        uses: ./.github/actions/windows-package
       # Include optimized dependencies before saving the immutable cache.
       - uses: actions/cache/save@v4
         if: always() && !cancelled()
@@ -85,12 +104,14 @@ jobs:
           path: target
           key: release-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || inputs.full
         with:
           name: compiled-exe
           path: target/x86_64-pc-windows-msvc/release/BrowserLite.exe
           retention-days: 1
           if-no-files-found: error
   package:
+    if: github.event_name == 'push' || inputs.full
     needs: [checks, release]
     runs-on: windows-2022
     steps:
@@ -104,14 +125,4 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: verified-tests
-      - shell: pwsh
-        run: ./scripts/package.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BrowserLite-windows-x64
-          path: |
-            BrowserLite-windows-x64.zip
-            BrowserLite-windows-x64.zip.sha256
-            tests.log
-            smoke.json
-          if-no-files-found: error
+      - uses: ./.github/actions/windows-package

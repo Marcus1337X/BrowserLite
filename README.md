@@ -50,7 +50,7 @@ args = ["--mcp"]
 
 ## 验证范围
 
-在 GitHub Actions 的 Windows x64 工作流选择分支运行。成功后下载 Artifacts，解压并核对 zip.sha256。[验收记录](https://github.com/Marcus1337X/BrowserLite/blob/main/docs/验收记录.md) 列出对应版本、校验值和未覆盖场景。托管运行器的资源限制不能代表低配整机长期运行表现。
+在 GitHub Actions 的 Windows x64 工作流选择分支运行。日常迭代默认只降低应用本身的编译优化级别，复用发布依赖，在同一台运行器完成编译、打包和 MCP、浏览器冒烟检查。手动勾选 `full` 或推送版本标签时执行完整发布优化、格式检查、Clippy 和工作区全量测试。成功后下载 Artifacts，解压并核对 zip.sha256。[验收记录](https://github.com/Marcus1337X/BrowserLite/blob/main/docs/验收记录.md) 列出对应版本、校验值和未覆盖场景。托管运行器的资源限制不能代表低配整机长期运行表现。
 
 ## 实验性正文记录
 

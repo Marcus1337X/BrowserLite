@@ -63,11 +63,16 @@ def envs():
 class Fixture(BaseHTTPRequestHandler):
     good = True
     checks = 0
+    collecting = threading.Event()
+    resume = threading.Event()
 
     def do_GET(self):
         direct = self.path == "/exit-test"
         if not direct and self.path != f"http://127.0.0.1:{self.server.server_port}/exit-test":
             return self.send_error(403)
+        if direct and not Fixture.resume.is_set():
+            Fixture.collecting.set()
+            Fixture.resume.wait(3)
         if not direct:
             Fixture.checks += 1
         self.send_response(200)
@@ -103,8 +108,25 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         print("Ready", width, height, scale)
         click(90, height - bar * 1.5)
         click(mid + 165, height/2 + 119)
-        wait(lambda: len(envs()) == 1)
+        assert Fixture.collecting.wait(40), "Browser never reached exit detection"
+        try:
+            assert not envs(), "New environment published before collection"
+            with sqlite3.connect(db) as conn:
+                assert conn.execute("SELECT owner FROM env WHERE owner IS NOT NULL").fetchall() == [(gui.pid,)]
+        finally:
+            Fixture.resume.set()
+        wait(lambda: len(envs()) == 1, 35)
         ident, env = envs()[0]
+        with sqlite3.connect(db) as conn:
+            assert not conn.execute("SELECT 1 FROM env WHERE owner IS NOT NULL").fetchone()
+            report = json.loads(conn.execute("SELECT report FROM exit_info WHERE env=?", (ident,)).fetchone()[0])
+            fields = report["observed"]
+            for key in ("cores", "memory", "vendor", "renderer", "screen", "available", "userAgent", "platform"):
+                assert fields.get(key), key
+            assert fields["timezone"] == "Europe/Berlin" and fields["language"] == "de-DE", fields
+        assert not (exe.parent / "data/profiles" / str(ident)).exists()
+        print("Hidden while collecting, visible with hardware, graphics, system, screen and locale; slot released")
+        time.sleep(.4)
         assert env["name"] == "环境 01" and env["seed"] and "region" not in env
         print("Empty start and create passed")
         click(80, row, True)

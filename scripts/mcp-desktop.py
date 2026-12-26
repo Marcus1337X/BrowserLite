@@ -17,15 +17,27 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or (exe.parent/"data").exists():
     raise SystemExit("Requires a fresh hosted package")
 ids = itertools.count(1)
 failures = []
+full = os.environ.get("ALL_TOOLS") == "true"
+passed, actions = set(), set()
 
 
-def call(name, **args):
+def rpc(method, **params):
     n = next(ids)
-    req = dict(jsonrpc="2.0", id=n, method="tools/call", params=dict(name=name, arguments=args))
+    req = dict(jsonrpc="2.0", id=n, method=method, params=params)
     print(json.dumps(req), file=proc.stdin, flush=True)
     reply = json.loads(proc.stdout.readline())
     assert reply["id"] == n
-    result = reply["result"]
+    return reply["result"]
+
+
+def call(tool_name, **args):
+    result = rpc("tools/call", name=tool_name, arguments=args)
+    if not result.get("isError"):
+        passed.add(tool_name)
+        if tool_name == "browserlite":
+            actions.add(args["action"])
+    if result["content"][0]["type"] == "image":
+        return result["content"][0]["mimeType"]
     raw = result["content"][0]["text"]
     if result.get("isError"):
         raise RuntimeError(raw[:180])
@@ -35,8 +47,8 @@ def call(name, **args):
         return raw
 
 
-def web(name, **args):
-    return call("agent_browser_"+name, session=str(ident), **args)
+def web(tool_name, **args):
+    return call("agent_browser_"+tool_name, session=str(ident), **args)
 
 
 def js(expr):
@@ -109,6 +121,8 @@ def network():
               and bool(item["error"])==(path=="/broken"))
         if path=="/binary":
             check("binary export",Path(app("body_export",seq=item["seq"])["path"]).read_bytes()==payload)
+    if full:
+        suite.requests(app, rows, base)
     app("record_stop")
 
 
@@ -172,7 +186,12 @@ with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
                           env=dict(os.environ,BROWSERLITE_TEST_PORT=str(server.server_port),
                                    AGENT_BROWSER_CONFIRM_ACTIONS="click")) as proc:
         try:
+            if full:
+                import mcp_suite as suite
+                catalog = suite.catalog(rpc)
             ident = call("browserlite",action="create")["id"]
+            if full:
+                other = suite.setup(call, ident)
             call("browserlite",action="record_start",id=ident)
             web("open",url=base+"/")
             network()
@@ -200,8 +219,14 @@ with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
             web("close")
             web("open",url=base+"/")
             check("clipboard reset", "lab-copy" not in str(web("clipboard_read")))
+            if full:
+                suite.exercise(web, js, call, check, ident, other, base, exe.parent, server)
             web("close")
+            if full:
+                suite.isolation(web, js, call, check, ident, other, base)
             removal()
+            if full:
+                suite.coverage(catalog, passed, actions, check)
         finally:
             proc.stdin.close()
             proc.wait(timeout=15)

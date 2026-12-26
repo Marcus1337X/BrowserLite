@@ -154,7 +154,7 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     }
     // Network checks happen before the SQLite write transaction.
     let verified = if name == "browserlite" {
-        proxy::preflight(a)?
+        provision::prepare_proxy(c, a)?
     } else {
         None
     };
@@ -175,12 +175,8 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     }
     let id;
     let result = if name == "browserlite" {
-        let mut data = manage(&tx, &root(), a)?;
+        let data = manage(&tx, &root(), a, verified.as_ref())?;
         id = data["id"].as_i64();
-        if let (Some(id), Some(report)) = (id, verified) {
-            proxy::save_report(&tx, id, &report)?;
-            data["state"] = list(&tx)?;
-        }
         tx.commit()?;
         response(data, false)
     } else {
@@ -235,15 +231,10 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         }
         if name == "agent_browser_open" && value["isError"] != true {
             let result = debug::invoke(n, &json!({"method":"BrowserLite.summary"}));
-            let fields = result
-                .as_ref()
-                .ok()
-                .and_then(|v| v["result"]["value"].as_object());
-            if let Some(fields) = fields.filter(|v| !v.is_empty()) {
+            let fields = result.as_ref().ok().map(|v| &v["result"]["value"]);
+            if let Some(fields) = fields.filter(|v| provision::validate_fields(v).is_ok()) {
                 c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=? AND EXISTS(SELECT 1 FROM env e WHERE e.id=exit_info.env AND e.active=e.cfg)",
-                    params![json!(fields).to_string(),n])?;
-            } else {
-                clear_observations(c, n)?;
+                    params![fields.to_string(),n])?;
             }
         }
         events::tool(c, n, name, a, &value)?;

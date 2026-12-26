@@ -190,6 +190,11 @@ pub async fn configure(client: &CdpClient, sid: &str, headless: bool) {
              WHEN json_extract(exit_info.report,'$.startedAt')=json_extract(excluded.report,'$.startedAt') AND json_extract(exit_info.report,'$.checked')=json_extract(excluded.report,'$.checked')
               AND json_extract(exit_info.report,'$.ip') IS json_extract(excluded.report,'$.ip')
              THEN json_set(exit_info.report,'$.status',json_extract(excluded.report,'$.status'))
+             WHEN json_type(exit_info.report,'$.observed')='object'
+             THEN json_set(excluded.report,
+                  '$.observed',json_remove(json_extract(exit_info.report,'$.observed'),
+                     '$.language','$.languages','$.timezone'),
+                  '$.observedAt',json_extract(exit_info.report,'$.observedAt'))
              ELSE excluded.report END",
             rusqlite::params![id, report.to_string()],
         );

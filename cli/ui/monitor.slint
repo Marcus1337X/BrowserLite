@@ -578,7 +578,7 @@ export component Monitor inherits Window {
                     } }
                     if root.dialog != 3: Rectangle { horizontal-stretch: 1; }
                     Button { caption: "取消"; disabled: root.saving; fire => {root.dismiss();} }
-                    Button { caption: root.dialog == 3 ? "删除" : "保存";
+                    Button { caption: root.dialog == 3 ? "删除" : root.saving ? "保存中…" : "保存";
                         primary: true; danger: root.dialog == 3; disabled: root.saving || root.testing;
                         fire => {root.save();} }
                 }

@@ -41,11 +41,8 @@ fn profile(e: &Value, regions: &[Region]) -> Profile {
     let cfg = &e["config"];
     let net = &e["network"];
     let pending = e["pendingRestart"] == 1;
-    let data = if pending {
-        &Value::Null
-    } else {
-        &net["observed"]
-    };
+    // Edits that change fingerprint inputs invalidate observations at the source.
+    let data = &net["observed"];
     let code = net["region"]
         .as_str()
         .and_then(|s| s.split_whitespace().next())
@@ -286,7 +283,7 @@ fn request(ui: &Monitor) -> Result<Value> {
 fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
     let id = a["id"].as_i64().ok_or("编号无效")?;
     let mut c = db(&root())?;
-    let report = proxy::preflight(&a)?;
+    let verified = provision::prepare_proxy(&mut c, &a)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     {
         let (_, cfg) = select(&tx, &a)?.ok_or("所选环境已不存在")?;
@@ -312,10 +309,7 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
             }
         }
     }
-    manage(&tx, &root(), &a)?;
-    if let Some(report) = report {
-        proxy::save_report(&tx, id, &report)?;
-    }
+    manage(&tx, &root(), &a, verified.as_ref())?;
     tx.execute(
         "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
         params![
@@ -702,11 +696,10 @@ pub fn gui() -> Result<()> {
                     Some(Task::Save(a, version)) => {
                         let id = a["id"].as_i64().unwrap_or_default();
                         let delete = a["action"] == "delete";
-                        let edit = a["config"]["name"].is_string();
                         store(a, version)?;
                         if delete && selected == id {
                             selected = 0
-                        } else if edit {
+                        } else if !delete {
                             selected = id
                         }
                         saved = true;
@@ -838,6 +831,8 @@ pub fn gui() -> Result<()> {
             if saved {
                 let message = match w.get_dialog() {
                     3 => Some("已删除环境"),
+                    2 if index >= 0 && w.get_profiles().row_data(index as usize)
+                        .is_some_and(|p| p.pending) => Some("已保存，重启环境生效"),
                     2 => Some("已保存代理"),
                     0 => {
                         w.set_page(0);

@@ -16,6 +16,10 @@ use tokio::{
 struct Slot(i64);
 impl Slot {
     fn reserve(c: &mut Connection, creating: bool) -> Result<Self> {
+        Self::try_reserve(c, creating)?.ok_or_else(|| "已有环境运行，请先关闭".into())
+    }
+
+    fn try_reserve(c: &mut Connection, creating: bool) -> Result<Option<Self>> {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for entry in rows(
             &tx,
@@ -25,7 +29,7 @@ impl Slot {
                 entry["id"].as_i64().ok_or("编号无效")?,
                 entry["pid"].as_u64().unwrap_or_default() as u32,
             ) {
-                return Err(format!("环境 {} 正在使用，请先关闭", entry["id"]).into());
+                return Ok(None);
             }
             tx.execute(
                 "UPDATE env SET owner=NULL,active=NULL WHERE id=?",
@@ -61,7 +65,7 @@ impl Slot {
             tx.execute("INSERT INTO mcp_creation(id) VALUES(?)", [id])?;
         }
         tx.commit()?;
-        Ok(Self(id))
+        Ok(Some(Self(id)))
     }
     pub(super) fn release(&self, c: &Connection) -> Result<()> {
         if c.execute(
@@ -118,7 +122,7 @@ pub(super) fn create(c: &mut Connection, config: &Value) -> Result<(i64, Value)>
         let p = proxy::Address::parse(raw)?;
         cfg["proxy"] = json!(p.encoded()?);
     }
-    let report = collect(c, &cfg)?;
+    let report = collect(c, &cfg, None)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     slot.release(&tx)?;
     kernel_path(&tx, cfg["kernel"].as_str().ok_or("内核版本无效")?)?;
@@ -166,7 +170,7 @@ pub(super) fn refresh(c: &mut Connection, args: &Value, fingerprint: bool) -> Re
         (true, false) => {
             // A temporary probe also needs exclusive access, even at ten profiles.
             slot = Some(Slot::reserve(c, false)?);
-            collect(c, &cfg)?
+            collect(c, &cfg, None)?
         }
     };
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -196,7 +200,66 @@ pub(super) fn refresh(c: &mut Connection, args: &Value, fingerprint: bool) -> Re
     Ok(json!({"id":id,"network":network}))
 }
 
-fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
+pub(super) struct ProxyEdit {
+    id: i64,
+    previous: Value,
+    next: Value,
+}
+
+impl ProxyEdit {
+    pub(super) fn checked_config(&self, id: i64, current: &Value) -> Result<Value> {
+        if id != self.id || current != &self.previous {
+            return Err("采集期间环境已变更，请重试".into());
+        }
+        Ok(self.next.clone())
+    }
+}
+
+pub(super) struct VerifiedProxy {
+    pub(super) edit: Option<ProxyEdit>,
+    report: Value,
+    slot: Option<Slot>,
+}
+
+impl VerifiedProxy {
+    pub(super) fn commit(&self, c: &Connection, id: i64) -> Result<()> {
+        if let Some(slot) = &self.slot {
+            slot.release(c)?;
+        } else if self.edit.is_some() {
+            // A running browser cannot adopt the new route until restart.
+            // Retain only observations independent of the previous exit.
+            c.execute(
+                "UPDATE exit_info SET report=json_remove(report,
+                    '$.observed.language','$.observed.languages','$.observed.timezone')
+                 WHERE env=?",
+                [id],
+            )?;
+        }
+        proxy::save_report(c, id, &self.report)
+    }
+}
+
+// GUI and MCP share the same candidate configuration. Do not hold the write
+// transaction during network I/O or start a second browser when the slot is busy.
+pub(super) fn prepare_proxy(c: &mut Connection, a: &Value) -> Result<Option<VerifiedProxy>> {
+    let Some(mut report) = proxy::preflight(a)? else {
+        return Ok(None);
+    };
+    let mut slot = None;
+    let mut edit = None;
+    if a["action"] == "edit" {
+        let (id, previous) = select(c, a)?.ok_or("所选环境已不存在")?;
+        let next = merged_config(c, previous.clone(), a)?;
+        slot = Slot::try_reserve(c, false)?;
+        if slot.is_some() {
+            report = collect(c, &next, Some(report))?;
+        }
+        edit = Some(ProxyEdit { id, previous, next });
+    }
+    Ok(Some(VerifiedProxy { edit, report, slot }))
+}
+
+fn collect(c: &Connection, cfg: &Value, checked: Option<Value>) -> Result<Value> {
     let version = cfg["kernel"].as_str().ok_or("内核版本无效")?;
     let exe = root().join(kernel_path(c, version)?);
     let proxy = match cfg.get("proxy") {
@@ -209,6 +272,8 @@ fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
     let socks = proxy.as_ref().filter(|p| p.needs_relay());
     let verified = if socks.is_some() {
         None
+    } else if checked.is_some() {
+        checked
     } else {
         proxy.as_ref().map(proxy::Address::test).transpose()?
     };
@@ -306,7 +371,7 @@ async fn observe(
     Ok(report)
 }
 
-fn validate_fields(fields: &Value) -> Result<()> {
+pub(super) fn validate_fields(fields: &Value) -> Result<()> {
     if !fields["cores"].is_number()
         || !fields["memory"].is_number()
         || !fields["userAgent"].is_string()

@@ -112,6 +112,14 @@ def check_socks(exit_port):
                 assert reply["id"] == i and "result" in reply, reply
                 assert bool(reply["result"].get("isError")) == (i == 0), reply
             assert "RelayPassed" in str(responses[3]), responses[3]
+            def edited_profile(i):
+                result = json.loads(responses[i]["result"]["content"][0]["text"])
+                return next(e for e in result["state"]["environments"] if e["id"] == result["id"])
+            proxied, direct = edited_profile(1), edited_profile(5)
+            assert proxied["config"]["seed"] == direct["config"]["seed"]
+            for key in ("cores", "memory", "userAgent", "screen", "platform"):
+                assert proxied["network"]["observed"][key] == direct["network"]["observed"][key], key
+            print("Proxy save and removal return measured fields with the original seed")
         finally:
             proxy.shutdown()
     print("Authenticated SOCKS5 browser navigation, remote DNS and password rejection passed")

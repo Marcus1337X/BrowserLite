@@ -171,6 +171,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             result = call("edit", id=ident, config={"proxy": proxy})
             assert not result.get("isError"), result
             assert envs()[0][1]["proxy"] == proxy
+            after_edit = json.loads(result["content"][0]["text"])["state"]["environments"][0]
+            measured = after_edit["network"]["observed"]
+            assert measured["cores"] and measured["memory"] and measured["screen"]
+            assert measured["timezone"] == "Asia/Tokyo" and measured["language"] == "ja-JP"
+            saved_seed = after_edit["config"]["seed"]
+            def gui_saved():
+                with sqlite3.connect(db) as conn:
+                    return conn.execute(
+                        "SELECT count(*) FROM log WHERE id=? AND json_extract(args,'$.source')='GUI'",
+                        (ident,)
+                    ).fetchone()[0] == 2
             # Re-open the saved proxy, then force a failed save. The modal must
             # stay open to allow retry without retyping or overwriting the DB.
             click(80, row, True)
@@ -185,7 +196,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             previous = Fixture.checks
             click(mid + 166, height/2 + 194)
             wait(lambda: Fixture.checks > previous)
-            time.sleep(.4)
+            wait(gui_saved, 40)
+            assert envs()[0][1]["seed"] == saved_seed
             print("GUI requires a fresh proxy check on every save, retry passed")
             Fixture.good = False
             result = call("edit", id=ident, config={"proxy": proxy, "name": "invalid"})
@@ -195,10 +207,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             report = json.loads(call("network_test", id=ident)["content"][0]["text"])["network"]
             assert report["ip"] == "203.0.113.42" and report["language"] == "ja-JP"
             assert report["timezone"] == "Asia/Tokyo" and report["region"] == "JP"
+            assert report["observed"]["timezone"] == "Asia/Tokyo"
+            assert report["observed"]["memory"] == measured["memory"]
             print("Verified proxy exit and rollback on invalid IP or unavailable proxy")
             assert not call("edit", id=ident, config={"proxy": None}).get("isError")
             restored = json.loads(call("network_test", id=ident)["content"][0]["text"])["network"]
             assert restored["region"] == "DE" and restored["ip"] == direct["ip"]
+            assert restored["observed"]["timezone"] == "Europe/Berlin"
+            assert restored["observed"]["language"] == "de-DE"
+            assert envs()[0][1]["seed"] == saved_seed
+            for key in ("cores", "memory", "screen", "platform", "userAgent"):
+                assert restored["observed"][key] == measured[key], key
             print("Direct exit on creation and after clearing proxy passed")
             for i in range(9):
                 assert not call("copy", id=ident, config={"name":str(i)}).get("isError")

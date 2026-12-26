@@ -215,7 +215,40 @@ fn viewport(cfg: &Value) -> Result<Option<(u32, u32)>> {
     };
     Ok(Some((dimension(&cfg["width"])?, dimension(&cfg["height"])?)))
 }
-fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
+fn merged_config(c: &Connection, mut cfg: Value, a: &Value) -> Result<Value> {
+    let op = a["action"].as_str().ok_or("action required")?;
+    if let Some(config) = a.get("config") {
+        let mut patch = config.as_object().ok_or("配置格式无效")?.clone();
+        check_patch(&patch)?;
+        if patch.contains_key("width") != patch.contains_key("height") {
+            return Err("请同时设置视口宽度和高度".into());
+        }
+        if let Some(value) = patch.get_mut("name") {
+            let name = value.as_str().map(str::trim).filter(|s| !s.is_empty())
+                .ok_or("请填写环境名称")?;
+            *value = json!(name);
+        }
+        if op == "edit" && cfg["mode"] == "default" && !patch.contains_key("mode")
+            && patch.get("seed").is_some_and(|v| !v.is_null())
+        {
+            patch.insert("mode".into(), json!("random"));
+        }
+        cfg.as_object_mut().unwrap().extend(patch)
+    }
+    if op == "regenerate" || (op == "copy" && cfg["mode"] == "random") {
+        cfg["mode"] = json!("random");
+        cfg["seed"] = json!(fresh_seed(c)?);
+    }
+    validate_config(c, &mut cfg)?;
+    Ok(cfg)
+}
+
+fn manage(
+    c: &Connection,
+    dir: &Path,
+    a: &Value,
+    verified: Option<&provision::VerifiedProxy>,
+) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
     match op {
         "list" => return list(c),
@@ -241,6 +274,9 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
         _ => {}
     }
     let Some((mut id, mut cfg)) = select(c, a)? else {
+        if verified.is_some() {
+            return Err("所选环境已不存在".into());
+        }
         return list(c);
     };
     match op {
@@ -270,32 +306,10 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
         }
         "copy" | "edit" | "regenerate" => {
             let previous = cfg.clone();
-            if let Some(config) = a.get("config") {
-                let mut patch = config.as_object().ok_or("配置格式无效")?.clone();
-                check_patch(&patch)?;
-                if patch.contains_key("width") != patch.contains_key("height") {
-                    return Err("请同时设置视口宽度和高度".into());
-                }
-                if let Some(value) = patch.get_mut("name") {
-                    let name = value.as_str().map(str::trim).filter(|s| !s.is_empty())
-                        .ok_or("请填写环境名称")?;
-                    *value = json!(name);
-                }
-                if op == "edit" && cfg["mode"] == "default" && !patch.contains_key("mode")
-                    && patch.get("seed").is_some_and(|v| !v.is_null())
-                {
-                    patch.insert("mode".into(), json!("random"));
-                }
-                if op == "edit" && patch.get("proxy").is_some_and(|p| p != &cfg["proxy"]) {
-                    c.execute("DELETE FROM exit_info WHERE env=?", [id])?;
-                }
-                cfg.as_object_mut().unwrap().extend(patch)
-            }
-            if op == "regenerate" || (op == "copy" && cfg["mode"] == "random") {
-                cfg["mode"] = json!("random");
-                cfg["seed"] = json!(fresh_seed(c)?);
-            }
-            validate_config(c, &mut cfg)?;
+            cfg = match verified.and_then(|v| v.edit.as_ref()) {
+                Some(edit) => edit.checked_config(id, &previous)?,
+                None => merged_config(c, cfg, a)?,
+            };
             if op == "copy" {
                 id = register(c, &cfg, None)?
             } else {
@@ -307,7 +321,7 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
                             }
                             !matches!(
                                 key.as_str(),
-                                "name" | "notes" | "tags" | "group" | "capture"
+                                "name" | "notes" | "tags" | "group" | "capture" | "proxy"
                             )
                         })
                     })
@@ -324,6 +338,9 @@ fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
             }
         }
         _ => return Err("unknown action".into()),
+    }
+    if let Some(verified) = verified {
+        verified.commit(c, id)?;
     }
     Ok(json!({"id":id,"state":list(c)?}))
 }

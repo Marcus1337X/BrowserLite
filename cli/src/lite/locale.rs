@@ -57,7 +57,7 @@ pub(super) fn parse(data: &Value) -> Outcome<Value> {
     );
     Ok(json!({"ip":ip.to_string(),"language":locale,"timezone":zone,"region":region.trim()}))
 }
-async fn detect(client: &CdpClient, sid: &str) -> Outcome<Value> {
+pub(super) async fn detect(client: &CdpClient, sid: &str) -> Outcome<Value> {
     let tree = client
         .send_command_no_params("Page.getFrameTree", Some(sid))
         .await?;
@@ -108,7 +108,7 @@ async fn detect(client: &CdpClient, sid: &str) -> Outcome<Value> {
         .await;
     payload
 }
-async fn apply(client: &CdpClient, sid: &str, net: &Value) -> Outcome<()> {
+pub(super) async fn apply(client: &CdpClient, sid: &str, net: &Value) -> Outcome<()> {
     let lang = net["language"].as_str().ok_or("缺少语言")?;
     client
         .send_command(

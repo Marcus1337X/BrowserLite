@@ -14,15 +14,7 @@ fn release(c: &Connection, id: i64) -> Result<()> {
     )?;
     Ok(())
 }
-fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
-    let dir = root();
-    let v = cfg["kernel"]
-        .as_str()
-        .ok_or("import and assign a kernel first")?;
-    let exe = dir.join(kernel_path(c, v)?);
-    if !exe.exists() {
-        return Err("missing kernel".into());
-    }
+pub(super) fn launch_flags(v:&str,cfg:&Value)->Result<Vec<String>>{
     let mut flags = vec![];
     if v == bundle::VERSION && cfg["mode"] == "default" {
         flags.push("--fingerprint=off".to_string());
@@ -49,6 +41,18 @@ fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
     if let (Some(w), Some(h)) = (cfg["width"].as_u64(), cfg["height"].as_u64()) {
         flags.push(format!("--window-size={w},{h}"));
     }
+    Ok(flags)
+}
+fn launch(c: &Connection, id: i64, cfg: &Value) -> Result<()> {
+    let dir = root();
+    let v = cfg["kernel"]
+        .as_str()
+        .ok_or("import and assign a kernel first")?;
+    let exe = dir.join(kernel_path(c, v)?);
+    if !exe.exists() {
+        return Err("missing kernel".into());
+    }
+    let flags = launch_flags(v,cfg)?;
     let mut opts = vec![
         ("BROWSERLITE_KERNEL".into(), v.to_owned()),
         ("BROWSERLITE_OWNER".into(), std::process::id().to_string()),

@@ -65,7 +65,20 @@ component Metric inherits Rectangle {
         Label { text: root.content; horizontal-stretch: 1; }
     }
 }
+component Spinner inherits Rectangle {
+    width: 18px; height: 18px;
+    private property <int> step: 0;
+    Timer { interval: 95ms; running: true; triggered => { root.step = mod(root.step + 1, 8); } }
+    for i in 8: Rectangle {
+        width: 3px; height: 3px; border-radius: 1.5px;
+        x: 7.5px + 7px * Math.cos(i * 45deg);
+        y: 7.5px + 7px * Math.sin(i * 45deg);
+        background: white;
+        opacity: 1 - mod(root.step + 8 - i, 8) * 0.11;
+    }
+}
 component Button inherits Rectangle {
+    in property <bool> busy;
     in property <string> caption;
     in property <bool> primary;
     in property <bool> danger;
@@ -76,9 +89,10 @@ component Button inherits Rectangle {
     border-radius: 8px;
     border-color: plain || primary ? transparent : #d7d8dc;
     border-width: 1px;
-    opacity: disabled ? 0.45 : tap.pressed ? 0.7 : 1;
+    opacity: busy ? 1 : disabled ? 0.45 : tap.pressed ? 0.7 : 1;
     background: primary ? (danger ? #d93731 : #087af2) : tap.has-hover ? #e4efff : plain ? transparent : white;
-    Label { font-size: 14px; text: root.caption; horizontal-alignment: center;
+    if root.busy: Spinner {}
+    if !root.busy: Label { font-size: 14px; text: root.caption; horizontal-alignment: center;
         color: root.primary ? white : root.danger ? #bf403b : root.plain ? #0671db : #21232b; }
     tap := TouchArea { enabled: !root.disabled; mouse-cursor: pointer; clicked => { root.fire(); } }
 }
@@ -472,7 +486,7 @@ export component Monitor inherits Window {
                     if root.dialog != 3: Rectangle { horizontal-stretch: 1; }
                     Button { caption: "取消"; disabled: root.saving; fire => {root.dismiss();} }
                     Button { caption: root.dialog == 3 ? "删除" : root.dialog == 1 && root.menu-index < 0 ? "创建" : "保存";
-                        primary: true; danger: root.dialog == 3; disabled: root.saving || root.testing;
+                        primary: true; busy: root.saving && root.dialog == 1 && root.menu-index < 0; danger: root.dialog == 3; disabled: root.saving || root.testing;
                         fire => {root.save();} }
                 }
             }

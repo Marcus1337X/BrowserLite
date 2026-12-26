@@ -531,14 +531,17 @@ pub struct LaunchOptions {
 impl LaunchOptions {
     pub(crate) fn managed_chromix(&self) -> bool {
         cfg!(windows)
-            && std::env::var_os("BROWSERLITE_ENV").is_some()
-            && std::env::var("BROWSERLITE_KERNEL").as_deref() == Ok(crate::lite::bundle::VERSION)
             && self
                 .executable_path
                 .as_deref()
                 .and_then(|exe| Path::new(exe).parent())
                 .is_some_and(|dir| {
-                    dir.join("vk_swiftshader.dll").is_file()
+                    // Native GUI collection uses the same bundled binary without
+                    // installing daemon-specific environment variables in the UI.
+                    let managed = (std::env::var_os("BROWSERLITE_ENV").is_some()
+                        && std::env::var("BROWSERLITE_KERNEL").as_deref() == Ok(crate::lite::bundle::VERSION))
+                        || dir.starts_with(crate::lite::root().join("kernels").join(crate::lite::bundle::VERSION));
+                    managed && dir.join("vk_swiftshader.dll").is_file()
                         && dir.join("vk_swiftshader_icd.json").is_file()
                 })
     }

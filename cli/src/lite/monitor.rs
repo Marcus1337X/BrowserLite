@@ -300,13 +300,20 @@ fn request(ui: &Monitor) -> Result<Value> {
     Ok(json!({"id":id,"action":action,"config":cfg}))
 }
 fn store(mut a: Value) -> Result<()> {
-    let report = proxy::preflight(&a)?;
-    let mut c = db(&root())?;
-    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let id = a["id"].as_i64().ok_or("编号无效")?;
     let create = a["action"] == "create";
-    if create {
+    let mut c = db(&root())?;
+    let mut slot = None;
+    let report = if create {
         a["config"]["mode"] = json!("random");
+        slot=Some(provision::Slot::reserve(&mut c,id)?);
+        Some(provision::collect(&c,&a["config"])?)
+    } else {
+        proxy::preflight(&a)?
+    };
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if let Some(slot) = &slot {
+        slot.release(&tx)?;
     } else {
         let (_, cfg) = select(&tx, &a)?.ok_or("所选环境已不存在")?;
         if let Some(patch) = a["config"].as_object_mut() {
@@ -553,7 +560,9 @@ pub fn gui() -> Result<()> {
         match request(&w) {
             Ok(a) => {
                 if tx.send(Task::Save(a)).is_ok() {
-                    if w.get_dialog() == 2 || w.get_menu_index() < 0 {
+                    if w.get_dialog()==1 && w.get_menu_index()<0 {
+                        w.set_notice("正在采集指纹…".into());
+                    } else if w.get_dialog() == 2 {
                         w.set_notice("正在检测出口 IP…".into());
                     }
                     w.set_saving(true);

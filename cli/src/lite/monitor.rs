@@ -653,6 +653,7 @@ pub fn gui() -> Result<()> {
     });
     enum Task {
         Create,
+        Start(i64),
         Select(i64),
         Save(Value, [u8; 32]),
     }
@@ -663,6 +664,20 @@ pub fn gui() -> Result<()> {
         let w = weak.unwrap();
         if !w.get_saving() && create.send(Task::Create).is_ok() {
             w.set_toast("".into());
+            w.set_saving(true);
+        }
+    });
+    let start = tx.clone();
+    let weak = ui.as_weak();
+    ui.on_start_profile(move |key| {
+        let w = weak.unwrap();
+        if w.get_saving() || w.get_target() != key {
+            return;
+        }
+        let Ok(id) = key.parse::<i64>() else { return };
+        if start.send(Task::Start(id)).is_ok() {
+            w.set_toast("".into());
+            w.set_dialog(6);
             w.set_saving(true);
         }
     });
@@ -709,7 +724,7 @@ pub fn gui() -> Result<()> {
         let mut task = None;
         loop {
             let mut saved = false;
-            let writing = matches!(&task, Some(Task::Create | Task::Save(_, _)));
+            let writing = matches!(&task, Some(Task::Create | Task::Start(_) | Task::Save(_, _)));
             let result = (|| -> Result<Value> {
                 if !prepared {
                     bundle::prepare()?;
@@ -723,6 +738,11 @@ pub fn gui() -> Result<()> {
                 }
                 match task.take() {
                     Some(Task::Select(id)) => selected = id,
+                    Some(Task::Start(id)) => {
+                        runtime::start_gui(&mut db(&root())?, id)?;
+                        selected = id;
+                        saved = true;
+                    }
                     Some(Task::Create) => {
                         let mut c = db(&root())?;
                         let (id, _) = provision::create(&mut c, &Value::Null)?;
@@ -800,6 +820,9 @@ pub fn gui() -> Result<()> {
                         return;
                     }
                     w.set_saving(false);
+                    if w.get_dialog() == 6 {
+                        w.set_dialog(0);
+                    }
                     if saved {
                         w.set_dialog(0);
                         w.set_raw("".into());
@@ -866,6 +889,7 @@ pub fn gui() -> Result<()> {
             w.set_disk(string(&s["disk"]).into());
             if saved {
                 let message = match w.get_dialog() {
+                    6 => Some("已运行环境"),
                     3 => Some("已停止环境"),
                     4 => Some("已删除环境"),
                     2 if index >= 0 && w.get_profiles().row_data(index as usize)

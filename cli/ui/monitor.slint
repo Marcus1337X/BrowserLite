@@ -169,6 +169,7 @@ export component Monitor inherits Window {
     in property <bool> unavailable;
     in-out property <bool> expanded;
     private property <string> feed: page == 1 && !root.minimized && selection >= 0 && current.running ? current.key : "";
+    callback start-profile(string);
     callback watch-feed(string);
     callback expand-frame(bool);
     changed feed => { root.watch-feed(root.feed); }
@@ -177,7 +178,7 @@ export component Monitor inherits Window {
     in-out property <string> toast;
     in-out property <bool> toast-error;
     in property <bool> mcp-creating;
-    private property <bool> creating: (saving || mcp-creating) && dialog == 0;
+    private property <bool> creating: ((saving || mcp-creating) && dialog == 0) || dialog == 6;
     in-out property <string> notice;
     in-out property <int> dialog;
     in-out property <string> target;
@@ -528,10 +529,19 @@ export component Monitor inherits Window {
             drop-shadow-blur: 16px; drop-shadow-color: #10234524;
             VerticalLayout {
                 padding: 5px;
-                for option[i] in ["编辑环境","配置代理","停止环境","删除环境"]: Rectangle {
-                    background: menu.enabled && menu.has-hover ? #1876dd : transparent; border-radius: 6px;
-                    Label { x: 12px; text: option; font-size: 14px; color: !menu.enabled ? #999ca3 : menu.has-hover ? white : i == 3 ? #bf403b : #212329; }
-                    menu := TouchArea { enabled: i != 2 || root.menu-running; mouse-cursor: self.enabled ? pointer : default; clicked => {root.open-editor(i + 1,root.menu-index);} }
+                for option[i] in ["编辑环境","配置代理",root.menu-running ? "停止环境" : "运行环境","删除环境"]: Rectangle {
+                    background: menu.has-hover ? #1876dd : transparent; border-radius: 6px;
+                    Label { x: 12px; text: option; font-size: 14px; color: menu.has-hover ? white : i == 3 ? #bf403b : #212329; }
+                    menu := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if i == 2 && !root.menu-running {
+                                root.start-profile(root.target);
+                            } else {
+                                root.open-editor(i + 1,root.menu-index);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -595,7 +605,7 @@ export component Monitor inherits Window {
         Spinner { x: (parent.width - self.width) / 2; y: 19px; }
         Label {
             y: 62px; width: parent.width; height: 22px; horizontal-alignment: center;
-            text: "正在生成指纹"; font-size: 15px; font-weight: 600; color: white;
+            text: root.dialog == 6 ? "正在启动环境" : "正在生成指纹"; font-size: 15px; font-weight: 600; color: white;
         }
         if root.mcp-creating: Label {
             y: 86px; width: parent.width; height: 20px; horizontal-alignment: center;

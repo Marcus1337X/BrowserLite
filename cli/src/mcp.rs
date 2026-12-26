@@ -2746,6 +2746,10 @@ fn wait_tool(
     tool(name, title, description, properties, required)
 }
 
+pub(crate) fn open_gui_environment(params: &Value) -> Result<Value, String> {
+    call_tool(Some(params), &McpConfig::default()).map_err(|e| e.message)
+}
+
 fn call_tool(params: Option<&Value>, config: &McpConfig) -> Result<Value, ProtocolError> {
     let params =
         params.ok_or_else(|| ProtocolError::invalid_params("tools/call requires params"))?;
@@ -5515,8 +5519,13 @@ fn run_cli(args: &[String], stdin_body: Option<String>, timeout_ms: u64) -> Resu
     }
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new(exe);
-    if crate::lite::enabled() {
+    if crate::lite::enabled() || crate::lite::launch_configured() {
         crate::lite::configure(&mut command);
+        #[cfg(windows)]
+        if !crate::lite::enabled() {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
     }
     command.args(args);
     // The server's ceiling is resolved once from its own flags, environment, or

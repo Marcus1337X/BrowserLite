@@ -20,6 +20,9 @@ fn db(dir: &Path) -> Result<Connection> {
     c.busy_timeout(std::time::Duration::from_secs(10))?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS env(id INTEGER PRIMARY KEY CHECK(id BETWEEN 100000 AND 999999), cfg TEXT, selected INTEGER DEFAULT 0,owner INTEGER,active TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS selected ON env(selected) WHERE selected=1;
+ CREATE TABLE IF NOT EXISTS gui_session(id INTEGER PRIMARY KEY,client INTEGER);
+ CREATE TRIGGER IF NOT EXISTS clear_gui_session AFTER UPDATE OF owner ON env
+ WHEN NEW.owner IS NULL BEGIN DELETE FROM gui_session WHERE id=NEW.id; END;
  CREATE TABLE IF NOT EXISTS mcp_creation(id INTEGER PRIMARY KEY);
  CREATE TRIGGER IF NOT EXISTS clear_mcp_creation AFTER DELETE ON env
  WHEN OLD.cfg IS NULL BEGIN DELETE FROM mcp_creation WHERE id=OLD.id; END;

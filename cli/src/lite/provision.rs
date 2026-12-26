@@ -141,7 +141,7 @@ fn owner(c: &Connection, id: i64) -> Result<Option<u32>> {
     let live = pid.filter(|p| runtime::slot_busy(id, *p));
     if let Some(p) = live {
         if p != std::process::id() {
-            return Err("环境正在由其他客户端使用".into());
+            runtime::attach_gui(c, id, p)?;
         }
         if pending {
             return Err("配置已变更，请重启环境后刷新".into());

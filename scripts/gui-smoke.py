@@ -254,8 +254,31 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             assert envs() == before_stop
             assert not call("list").get("isError")
             print("Cancel and confirm stop preserve the environment and MCP connection")
+            # The same row now starts the profile without a confirmation.
+            def gui_running():
+                with sqlite3.connect(db) as conn:
+                    return conn.execute(
+                        "SELECT 1 FROM gui_session JOIN env USING(id) WHERE id=? AND owner=?",
+                        (ident, gui.pid)
+                    ).fetchone()
+
+            time.sleep(.6)
+            click(80, row, True)
+            click(122, row + 96)
+            wait(gui_running, 45)
+            attached = tool("agent_browser_snapshot", session=str(ident))
+            assert not attached.get("isError"), attached
+            assert gui_running()
+            assert not call("fingerprint_refresh", id=ident).get("isError")
             mcp.stdin.close()
             mcp.wait(timeout=12)
+            assert gui_running()
+            click(80, row, True)
+            click(122, row + 96)
+            click(mid + 65, height/2 + 41)
+            wait(lambda: not running(), 15)
+            assert not gui_running() and envs() == before_stop
+            print("GUI start, MCP attach, disconnect and stop passed")
         time.sleep(4.5)  # Wait for the next background environment snapshot.
         click(80, row, True)
         click(122, row + 134)

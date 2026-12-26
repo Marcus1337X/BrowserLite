@@ -17,7 +17,10 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or (exe.parent/"data").exists():
     raise SystemExit("Requires a fresh hosted package")
 ids = itertools.count(1)
 failures = []
-full = os.environ.get("ALL_TOOLS") == "true"
+network_only = os.environ.get("NETWORK_ONLY") == "true"
+if network_only:
+    import mcp_network
+full = not network_only and os.environ.get("ALL_TOOLS") == "true"
 passed, actions = set(), set()
 
 
@@ -175,9 +178,42 @@ def removal():
     check("removed profile",not (data/"profiles"/str(ident)).exists())
 
 
-with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
+def desktop():
+    web("focus",selector="#name")
+    probe("clipboard_write",lambda v: "written" in str(v) or "lab-write" in str(v),text="lab-write")
+    probe("clipboard_read",lambda v: "lab-write" in str(v))
+    web("fill",selector="#name",text="lab-copy")
+    js("document.querySelector('#name').select()")
+    # Verify the selected text through paste, independently of read permission.
+    probe("clipboard_copy",lambda v: True)
+    web("fill",selector="#name",text="")
+    probe("clipboard_paste",lambda v: js("document.querySelector('#name').value")=="lab-copy")
+    js("setTimeout(()=>document.querySelector('#save').click(),800);true")
+    target = exe.parent/"waited.txt"
+    probe("wait_for_download",lambda v: target.read_bytes()==b"lab-download",
+          path=str(target),waitTimeoutMs=4500)
+    target = exe.parent/"direct.txt"
+    probe("download",lambda v: target.read_bytes()==b"lab-download",selector="#save",path=str(target))
+    for test in (confirmation,react):
+        try:
+            test()
+        except Exception as exc:
+            print("FAIL",test.__name__,str(exc)[:180])
+            failures.append(test.__name__)
+    web("close")
+    web("open",url=base+"/")
+    check("clipboard reset", "lab-copy" not in str(web("clipboard_read")))
+    if full:
+        suite.exercise(web, js, call, check, ident, other, base, exe.parent, server)
+    web("close")
+    if full:
+        suite.isolation(web, js, call, check, ident, other, base)
+
+
+handler = mcp_network.NetworkFixture if network_only else Fixture
+with ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
     server.observed = {}
-    server.libraries = {"/"+lib+".js":(exe.parent/"node_modules"/lib/"umd"/(lib+".production.min.js")).read_bytes()
+    server.libraries = {} if network_only else {"/"+lib+".js":(exe.parent/"node_modules"/lib/"umd"/(lib+".production.min.js")).read_bytes()
                         for lib in ("react","react-dom")}
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
@@ -195,35 +231,10 @@ with ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
             call("browserlite",action="record_start",id=ident)
             web("open",url=base+"/")
             network()
-            web("focus",selector="#name")
-            probe("clipboard_write",lambda v: "written" in str(v) or "lab-write" in str(v),text="lab-write")
-            probe("clipboard_read",lambda v: "lab-write" in str(v))
-            web("fill",selector="#name",text="lab-copy")
-            js("document.querySelector('#name').select()")
-            # Verify the selected text through paste, independently of read permission.
-            probe("clipboard_copy",lambda v: True)
-            web("fill",selector="#name",text="")
-            probe("clipboard_paste",lambda v: js("document.querySelector('#name').value")=="lab-copy")
-            js("setTimeout(()=>document.querySelector('#save').click(),800);true")
-            target = exe.parent/"waited.txt"
-            probe("wait_for_download",lambda v: target.read_bytes()==b"lab-download",
-                  path=str(target),waitTimeoutMs=4500)
-            target = exe.parent/"direct.txt"
-            probe("download",lambda v: target.read_bytes()==b"lab-download",selector="#save",path=str(target))
-            for test in (confirmation,react):
-                try:
-                    test()
-                except Exception as exc:
-                    print("FAIL",test.__name__,str(exc)[:180])
-                    failures.append(test.__name__)
-            web("close")
-            web("open",url=base+"/")
-            check("clipboard reset", "lab-copy" not in str(web("clipboard_read")))
-            if full:
-                suite.exercise(web, js, call, check, ident, other, base, exe.parent, server)
-            web("close")
-            if full:
-                suite.isolation(web, js, call, check, ident, other, base)
+            if network_only:
+                mcp_network.run(web, js, call, check, ident, base, exe.parent)
+            else:
+                desktop()
             removal()
             if full:
                 suite.coverage(catalog, passed, actions, check)

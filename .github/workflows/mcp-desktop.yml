@@ -9,6 +9,10 @@ on:
         description: Exercise every advertised MCP tool
         type: boolean
         default: false
+      network_only:
+        description: Run network integrity and stability checks only
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -30,11 +34,14 @@ jobs:
         env:
           PYTHONUTF8: '1'
           ALL_TOOLS: ${{ inputs.all_tools }}
+          NETWORK_ONLY: ${{ inputs.network_only }}
         run: |
           $p='dist/BrowserLite-windows-x64.zip'
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
           Expand-Archive $p -DestinationPath 'dist/lab'
           Get-FileHash dist/lab/BrowserLite.exe | Format-List Hash
-          npm install --prefix dist/lab --no-save --ignore-scripts --no-audit --no-fund react@18.3.1 react-dom@18.3.1
-          if ($LASTEXITCODE) { throw 'Failed to prepare React test page' }
+          if ($env:NETWORK_ONLY -ne 'true') {
+            npm install --prefix dist/lab --no-save --ignore-scripts --no-audit --no-fund react@18.3.1 react-dom@18.3.1
+            if ($LASTEXITCODE) { throw 'Failed to prepare React test page' }
+          }
           python -u scripts/mcp-desktop.py 'dist/lab/BrowserLite.exe'

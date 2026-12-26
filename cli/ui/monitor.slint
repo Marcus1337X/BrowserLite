@@ -449,7 +449,7 @@ export component Monitor inherits Window {
             background: #111214; clip: true;
             if root.has-frame: Image {
                 width: parent.width; height: parent.height;
-                source: root.frame; image-fit: root.expanded ? contain : fill;
+                source: root.frame; image-fit: fill;
             }
             if !root.has-frame: Label {
                 text: !root.current.running ? "环境未运行" : root.unavailable ? "画面重连中…" : "正在连接…";

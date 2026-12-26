@@ -51,6 +51,14 @@ def requests(query, rows, base):
 
 
 def exercise(web, js, call, check, ident, other, base, root, server):
+    original = web
+
+    def web(tool_name, **args):
+        value = original(tool_name, **args)
+        if isinstance(value, dict) and isinstance(value.get("data"), dict) and value["data"].get("confirmation_required"):
+            return original("confirm", id=value["data"]["confirmation_id"])
+        return value
+
     def run(label, fn):
         try:
             fn()
@@ -60,7 +68,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
             check(label, False)
 
     def data(name, **kw):
-        v = web(name, json=True, **kw)
+        v = web(name, **kw)
         return v.get("data", v) if isinstance(v, dict) else v
 
     def details():
@@ -68,6 +76,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
         assert js("fetch('/xhr').then(r=>r.text())") == "xhr"
         time.sleep(.3)
         result = data("network_requests", filter="/xhr")
+        assert isinstance(result, dict) and "requests" in result, str(result)[:140]
         row = result["requests"][-1]
         info = data("network_request", requestId=row["requestId"])
         assert "/xhr" in str(info) and "200" in str(info), str(info)[:100]
@@ -93,12 +102,13 @@ def exercise(web, js, call, check, ident, other, base, root, server):
 
     def forms():
         web("fill", selector="#name", text="hello")
-        seq = next(x["seq"] for x in reversed(app("log")) if x["tool"] == "agent_browser_fill")
+        seq = max(x["seq"] for x in app("log") if x["tool"] == "agent_browser_fill")
         app("flow_save", steps=[seq], name="form")
         assert "form" in str(app("flows"))
         js("document.querySelector('#name').value=''")
         app("replay", name="form")
-        assert "hello" in str(web("element", action="value", selector="#name"))
+        field = web("element", action="value", selector="#name")
+        assert "hello" in str(field), str(field)[:100]
         web("focus", selector="#name")
         web("press", key="End")
         web("type", selector="#name", text="123")
@@ -116,8 +126,8 @@ def exercise(web, js, call, check, ident, other, base, root, server):
 
     def pointer():
         web("hover", selector="#go")
-        web("dblclick", selector="#go")
-        assert js("document.querySelector('#go').textContent") == "Twice"
+        result = web("dblclick", selector="#go")
+        assert js("document.querySelector('#go').textContent") == "Twice", str(result)[:120]
         web("drag", source="#src", target="#dst")
         assert js("document.querySelector('#dst').textContent") == "Dropped"
         web("mouse_move", x=20, y=20)
@@ -146,7 +156,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
         web("cookies_set", name="marker", value="first", url=base+"/")
         assert "first" in str(web("cookies_get"))
         f = root/"cookies.txt"
-        f.write_text("# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/\tFALSE\t0\tprobe\tsecond\n")
+        f.write_text(f"curl '{base}/' -H 'Cookie: probe=second'")
         web("cookies_set_curl", file=str(f), url=base+"/")
         assert "probe=second" in js("document.cookie")
         web("cookies_clear")

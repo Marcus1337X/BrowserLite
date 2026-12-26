@@ -38,7 +38,7 @@ component Light inherits Rectangle {
 component Badge inherits Rectangle {
     in property <image> glyph;
     width: 60px; background: #eff1f5;
-    Icon { source: root.glyph; width: 24px; }
+    Icon { source: root.glyph; width: 24px; height: 24px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
 }
 component Datum inherits Rectangle {
     in property <string> caption;
@@ -309,15 +309,16 @@ export component Monitor inherits Window {
                     VerticalLayout {
                         width: view.visible-width;
                         for group in root.current.groups: Rectangle {
-                            min-height: max(group.kind == 2 ? 158px : group.kind == 0 ? 133px : 111px, (view.height - 14px) / 4);
+                            min-height: group.rows.length * max(42px, (view.height - 1px) / 13);
                             HorizontalLayout {
                                 Badge { glyph: group.kind == 0 ? @image-url("art/system.svg") : group.kind == 1 ? @image-url("art/screen.svg") : group.kind == 2 ? @image-url("art/cpu.svg") : @image-url("art/globe.svg"); }
                                 VerticalLayout {
                                     padding-left: 24px; padding-right: 20px; horizontal-stretch: 1;
                                     for fact in group.rows: HorizontalLayout {
-                                        spacing: 16px; min-height: fact.long ? (root.width < 940px ? 65px : 46px) : 30px; vertical-stretch: 1;
-                                        Label { text: fact.caption; width: 70px; font-weight: 600; color: #636366; horizontal-alignment: right; }
-                                        Text { text: fact.content; font-size: fact.long ? 15px : 16px; color: #1d1d1f; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                                        spacing: 16px; vertical-stretch: 1;
+                                        min-height: max(42px, value-text.preferred-height + 3px);
+                                        Label { text: fact.caption; width: 70px; font-weight: 600; color: #636366; vertical-alignment: center; horizontal-alignment: center; }
+                                        value-text := Text { text: fact.content; font-size: fact.long ? 15px : 16px; color: #1d1d1f; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                                     }
                                 }
                             }

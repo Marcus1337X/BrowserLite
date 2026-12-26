@@ -8,7 +8,7 @@ use tokio::time::timeout;
 
 const SERVICE: &str = "https://ipwho.is/";
 type Outcome<T> = std::result::Result<T, String>;
-fn endpoint() -> String {
+pub(super) fn endpoint() -> String {
     // The hosted acceptance fixture is confined to a numeric loopback port.
     match env::var("BROWSERLITE_TEST_PORT")
         .ok()
@@ -18,7 +18,7 @@ fn endpoint() -> String {
         None => SERVICE.to_owned(),
     }
 }
-fn parse(data: &Value) -> Outcome<Value> {
+pub(super) fn parse(data: &Value) -> Outcome<Value> {
     let string = |key: &str| data[key].as_str().unwrap_or("").trim();
     let ip = string("ip")
         .parse::<std::net::IpAddr>()

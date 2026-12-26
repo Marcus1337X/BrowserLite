@@ -97,9 +97,30 @@ impl Address {
             1,
         ))
     }
-    pub fn test(&self) -> Result<()> {
+    pub fn test(&self) -> Result<Value> {
         // Windows ships curl. Pass credentials via stdin, never as process arguments.
         let proxy = self.encoded()?.replacen("socks5://", "socks5h://", 1);
+        detect(&proxy)
+    }
+}
+
+pub fn preflight(a:&Value)->Result<Option<Value>>{
+    if !matches!(a["action"].as_str(),Some("create"|"edit"|"copy"|"import"|"regenerate")){return Ok(None)}
+    match a["config"].get("proxy") {
+        None => Ok(None),
+        Some(Value::Null)=>detect("").map(Some),
+        Some(Value::String(s))=>Address::parse(s)?.test().map(Some),
+        _=>Err("请检查代理格式".into()),
+    }
+}
+
+pub fn save_report(c:&Connection,id:i64,report:&Value)->Result<()>{
+    c.execute("INSERT OR REPLACE INTO exit_info(env,report) VALUES(?,?)",params![id,report.to_string()])?;
+    Ok(())
+}
+
+fn detect(proxy:&str)->Result<Value>{
+        let endpoint=locale::endpoint();
         let mut cmd = Command::new(
             PathBuf::from(env::var_os("SystemRoot").ok_or("缺少系统路径")?)
                 .join("System32/curl.exe"),
@@ -114,14 +135,18 @@ impl Address {
                 "-q",
                 "--silent",
                 "--fail",
+                "--max-filesize",
+                "65536",
                 "--max-time",
                 "8",
                 "--noproxy",
                 "",
                 "--config",
                 "-",
-                "https://ipwho.is/",
+                &endpoint,
             ])
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -131,17 +156,20 @@ impl Address {
             "proxy = \"{proxy}\""
         )?;
         let output = child.wait_with_output()?;
-        let report = serde_json::from_slice::<Value>(&output.stdout).unwrap_or_default();
-        if !output.status.success()
-            || report["ip"]
-                .as_str()
-                .and_then(|s| s.parse::<std::net::IpAddr>().ok())
-                .is_none()
-        {
-            return Err("连接失败，请检查代理和账号".into());
+        if !output.status.success(){
+            return Err(match output.status.code(){
+                Some(28)=>"检测超时，未保存",
+                Some(5|6|7)=>"无法连接，请检查地址和端口",
+                Some(67|97)=>"代理握手失败，请检查协议和账号",
+                _=>"出口检测失败，请检查网络和代理凭据",
+            }.into());
         }
-        Ok(())
-    }
+        let value=serde_json::from_slice::<Value>(&output.stdout).map_err(|_|"未取得有效出口 IP")?;
+        let mut report=locale::parse(&value)?;
+        report["checked"]=json!(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+        report["provider"]=json!(endpoint);
+        report["status"]=json!("已检测出口 IP");
+        Ok(report)
 }
 
 #[test]

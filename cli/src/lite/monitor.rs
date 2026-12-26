@@ -104,8 +104,8 @@ fn profile(e: &Value, regions: &[Region]) -> Profile {
         3,
         &[
             ("所在地区", if region.code.is_empty() { "跟随出口IP".into() } else { region.label.to_string() }),
-            ("系统时区", string(&data["timezone"])),
-            ("系统语言", string(&data["language"])),
+            ("系统时区", string(&net["timezone"])),
+            ("系统语言", string(&net["language"])),
         ],
     );
     Profile {
@@ -290,6 +290,7 @@ fn request(ui: &Monitor) -> Result<Value> {
     Ok(json!({"id":id,"action":action,"config":cfg}))
 }
 fn store(mut a: Value) -> Result<()> {
+    let report=proxy::preflight(&a)?;
     let mut c = db(&root())?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let id = a["id"].as_i64().ok_or("编号无效")?;
@@ -316,7 +317,9 @@ fn store(mut a: Value) -> Result<()> {
             }
         }
     }
+    let changed=a["config"].get("proxy").is_some() || !tx.query_row("SELECT EXISTS(SELECT 1 FROM exit_info WHERE env=?)",[id],|r|r.get::<_,bool>(0))?;
     manage_with_id(&tx, &root(), &a, create.then_some(id))?;
+    if let Some(report)=report.filter(|_|changed){proxy::save_report(&tx,id,&report)?;}
     tx.execute(
         "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
         params![
@@ -476,7 +479,7 @@ pub fn gui() -> Result<()> {
                 w.set_notice("".into());
                 std::thread::spawn(move || {
                     let msg = match p.test() {
-                        Ok(()) => "连接成功".to_owned(),
+                        Ok(v) => format!("出口 IP  {}",string(&v["ip"])),
                         Err(e) => e.to_string(),
                     };
                     let _ = weak.upgrade_in_event_loop(move |w| {
@@ -516,6 +519,7 @@ pub fn gui() -> Result<()> {
         match request(&w) {
             Ok(a) => {
                 if tx.send(Task::Save(a)).is_ok() {
+                    if w.get_dialog()==2{w.set_notice("正在检测出口 IP…".into());}
                     w.set_saving(true);
                 }
             }

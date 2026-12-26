@@ -309,7 +309,7 @@ export component Monitor inherits Window {
                     VerticalLayout {
                         width: view.visible-width;
                         for group in root.current.groups: Rectangle {
-                            min-height: max(group.kind == 2 ? 158px : group.kind == 0 ? 133px : 111px, view.height / 4);
+                            min-height: max(group.kind == 2 ? 158px : group.kind == 0 ? 133px : 111px, (view.height - 14px) / 4);
                             HorizontalLayout {
                                 Badge { glyph: group.kind == 0 ? @image-url("art/system.svg") : group.kind == 1 ? @image-url("art/screen.svg") : group.kind == 2 ? @image-url("art/cpu.svg") : @image-url("art/globe.svg"); }
                                 VerticalLayout {
@@ -465,19 +465,20 @@ export component Monitor inherits Window {
                     color: root.notice != "" ? #525865 : #656570; horizontal-alignment: root.dialog == 3 ? center : left; font-size: 13px; vertical-stretch: 1; }
                 HorizontalLayout {
                     height: 33px; spacing: 8px;
-                    if root.dialog == 2: Button { width: 76px; caption: root.testing ? "测试中…" : "测试连接"; plain: true; disabled: root.testing; fire => {root.test-proxy();} }
+                    if root.dialog == 2: Button { width: 76px; caption: root.testing ? "测试中…" : "测试连接"; plain: true; disabled: root.testing || root.saving; fire => {root.test-proxy();} }
                     if root.dialog == 2: Button { width: 76px; caption: "清除代理"; danger: true; plain: true; fire => {
                         root.host = ""; root.port = ""; root.user = ""; root.password = ""; root.raw = ""; root.protocol = 0; root.notice = "保存后将恢复直连。";
                     } }
                     if root.dialog != 3: Rectangle { horizontal-stretch: 1; }
                     Button { caption: "取消"; disabled: root.saving; fire => {root.dismiss();} }
                     Button { caption: root.dialog == 3 ? "删除" : root.dialog == 1 && root.menu-index < 0 ? "创建" : "保存";
-                        primary: true; danger: root.dialog == 3; disabled: root.saving;
+                        primary: true; danger: root.dialog == 3; disabled: root.saving || root.testing;
                         fire => {root.save();} }
                 }
             }
         }
     }
+    if root.saving: TouchArea {}
     if root.toast != "": Rectangle {
         width: min(root.width - 30px,toast-text.preferred-width + 76px); height: 48px; background: #242c39f5; border-radius: 11px;
         HorizontalLayout { alignment: center; spacing: 10px;

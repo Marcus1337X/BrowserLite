@@ -110,6 +110,8 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         return Err("语言和时区按出口 IP 自动确定".into());
     }
     let a = &params["arguments"];
+    // Network checks happen before the SQLite write transaction.
+    let verified=if name=="browserlite"{proxy::preflight(a)?}else{None};
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let owners = rows(
         &tx,
@@ -127,6 +129,9 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     let result = if name == "browserlite" {
         let data = manage(&tx, &root(), a)?;
         id = data["id"].as_i64();
+        if let (Some(id),Some(report))=(id,verified){
+            proxy::save_report(&tx,id,&report)?;
+        }
         tx.commit()?;
         response(data, false)
     } else {

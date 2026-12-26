@@ -73,12 +73,11 @@ component Spinner inherits Rectangle {
         width: 3px; height: 3px; border-radius: 1.5px;
         x: 7.5px + 7px * Math.cos(i * 45deg);
         y: 7.5px + 7px * Math.sin(i * 45deg);
-        background: white;
+        background: #0878e5;
         opacity: 1 - mod(root.step + 8 - i, 8) * 0.11;
     }
 }
 component Button inherits Rectangle {
-    in property <bool> busy;
     in property <string> caption;
     in property <bool> primary;
     in property <bool> danger;
@@ -89,10 +88,9 @@ component Button inherits Rectangle {
     border-radius: 8px;
     border-color: plain || primary ? transparent : #d7d8dc;
     border-width: 1px;
-    opacity: busy ? 1 : disabled ? 0.45 : tap.pressed ? 0.7 : 1;
+    opacity: disabled ? 0.45 : tap.pressed ? 0.7 : 1;
     background: primary ? (danger ? #d93731 : #087af2) : tap.has-hover ? #e4efff : plain ? transparent : white;
-    if root.busy: Spinner {}
-    if !root.busy: Label { font-size: 14px; text: root.caption; horizontal-alignment: center;
+    Label { font-size: 14px; text: root.caption; horizontal-alignment: center;
         color: root.primary ? white : root.danger ? #bf403b : root.plain ? #0671db : #21232b; }
     tap := TouchArea { enabled: !root.disabled; mouse-cursor: pointer; clicked => { root.fire(); } }
 }
@@ -166,6 +164,8 @@ export component Monitor inherits Window {
     in-out property <int> page;
     in-out property <int> selection: -1;
     in-out property <string> toast;
+    in-out property <bool> toast-error;
+    private property <bool> creating: saving && dialog == 0;
     in-out property <string> notice;
     in-out property <int> dialog;
     in-out property <string> target;
@@ -188,6 +188,7 @@ export component Monitor inherits Window {
     in-out property <int> menu-index: -1;
     callback copy(string,string);
     callback choose(int);
+    callback create-profile();
     callback open-editor(int,int);
     callback save();
     callback new-seed();
@@ -285,10 +286,14 @@ export component Monitor inherits Window {
                 opacity: root.profiles.length >= 10 ? 0.45 : 1;
                 Rectangle { y: 0; height: 1px; background: #cfcfd6; }
                 HorizontalLayout { alignment: center; spacing: 8px;
-                    Icon { width: 17px; source: @image-url("art/plus.svg"); }
-                    Label { text: "添加环境"; font-weight: 600; }
+                    Rectangle {
+                        width: 18px;
+                        if root.creating: Spinner {}
+                        if !root.creating: Icon { width: 17px; source: @image-url("art/plus.svg"); }
+                    }
+                    Label { text: root.creating ? "采集中…" : "添加环境"; font-weight: 600; }
                 }
-                plus := TouchArea { enabled: root.ready && root.profiles.length < 10; mouse-cursor: pointer; clicked => { root.open-editor(1,-1); } }
+                plus := TouchArea { enabled: root.ready && !root.saving && root.profiles.length < 10; mouse-cursor: pointer; clicked => { root.create-profile(); } }
             }
             Rectangle { x: parent.width - 1px; width: 1px; background: #cfcfd6; }
         }
@@ -450,7 +455,7 @@ export component Monitor inherits Window {
             VerticalLayout {
                 padding: 20px; spacing: 10px;
                 HorizontalLayout { height: 24px;
-                    Label { text: root.dialog == 3 ? "删除“" + root.name + "”？" : root.dialog == 2 ? "配置代理" : root.menu-index < 0 ? "添加环境" : "编辑环境";
+                    Label { text: root.dialog == 3 ? "删除“" + root.name + "”？" : root.dialog == 2 ? "配置代理" : "编辑环境";
                         font-size: 18px; font-weight: 600; horizontal-stretch: 1; horizontal-alignment: root.dialog == 3 ? center : left; }
                     if root.dialog == 2: Label { text: root.name; color: #71757d; max-width: 190px; font-size: 13px; }
                 }
@@ -485,8 +490,8 @@ export component Monitor inherits Window {
                     } }
                     if root.dialog != 3: Rectangle { horizontal-stretch: 1; }
                     Button { caption: "取消"; disabled: root.saving; fire => {root.dismiss();} }
-                    Button { caption: root.dialog == 3 ? "删除" : root.dialog == 1 && root.menu-index < 0 ? "创建" : "保存";
-                        primary: true; busy: root.saving && root.dialog == 1 && root.menu-index < 0; danger: root.dialog == 3; disabled: root.saving || root.testing;
+                    Button { caption: root.dialog == 3 ? "删除" : "保存";
+                        primary: true; danger: root.dialog == 3; disabled: root.saving || root.testing;
                         fire => {root.save();} }
                 }
             }
@@ -496,7 +501,7 @@ export component Monitor inherits Window {
     if root.toast != "": Rectangle {
         width: min(root.width - 30px,toast-text.preferred-width + 76px); height: 48px; background: #242c39f5; border-radius: 11px;
         HorizontalLayout { alignment: center; spacing: 10px;
-            Label { text: "✓"; font-size: 20px; color: #8beeaf; }
+            Label { text: root.toast-error ? "!" : "✓"; font-size: 20px; color: root.toast-error ? #ffcf8a : #8beeaf; }
             toast-text := Label { text: root.toast; font-size: 15px; color: white; }
         }
     }

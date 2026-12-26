@@ -158,6 +158,7 @@ fn commands(ui: &Monitor, path: &str, states: &[bool; 3]) {
     ));
 }
 fn toast(ui: &Monitor, message: &str) {
+    ui.set_toast_error(false);
     ui.set_toast(message.into());
     let weak = ui.as_weak();
     let msg = message.to_string();
@@ -194,59 +195,64 @@ fn address(ui: &Monitor) -> Result<proxy::Address> {
     p.server()?;
     Ok(p)
 }
-fn seed() -> SharedString {
-    (100000000 + number() % 4194967296).to_string().into()
+fn random_seed() -> u32 {
+    100000000 + number() % 4194967296
 }
+fn seed() -> SharedString {
+    random_seed().to_string().into()
+}
+fn new_profile() -> Result<Value> {
+    let c = db(&root())?;
+    let id = loop {
+        let id = 100000 + number() % 900000;
+        if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=?)", [id], |r| {
+            r.get::<_, bool>(0)
+        })? {
+            break id;
+        }
+    };
+    let names = rows(
+        &c,
+        "SELECT json_quote(json_extract(cfg,'$.name')) FROM env WHERE cfg IS NOT NULL",
+    )?;
+    let mut n = 1;
+    let name = loop {
+        let candidate = format!("环境 {n:02}");
+        if !names.iter().any(|v| v.as_str() == Some(candidate.as_str())) {
+            break candidate;
+        }
+        n += 1;
+    };
+    Ok(json!({"action":"create","id":id,"config":{"name":name,"seed":random_seed()}}))
+}
+
 fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<()> {
     ui.set_notice("".into());
-    ui.set_menu_index(index);
     ui.set_raw("".into());
     set_address(ui, proxy::Address::default());
     let c = db(&root())?;
-    if index < 0 {
-        let id = loop {
-            let id = 100000 + number() % 900000;
-            if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=?)", [id], |r| {
-                r.get::<_, bool>(0)
-            })? {
-                break id;
-            }
-        };
-        let mut n = 1;
-        while ui
-            .get_profiles()
-            .iter()
-            .any(|p| p.label.as_str() == format!("环境 {n:02}"))
-        {
-            n += 1
-        }
-        ui.set_name(format!("环境 {n:02}").into());
-        ui.set_target(id.to_string().into());
-        ui.set_seed(seed());
+    let item = ui
+        .get_profiles()
+        .row_data(index as usize)
+        .filter(|p| p.key == ui.get_target())
+        .ok_or("环境已变更")?;
+    if dialog == 3 && item.running {
+        return Err("请先停止运行，再删除此环境".into());
+    }
+    ui.set_name(item.label);
+    let (_, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
+    ui.set_seed(if item.seed.is_empty() {
+        seed()
     } else {
-        let item = ui
-            .get_profiles()
-            .row_data(index as usize)
-            .filter(|p| p.key == ui.get_target())
-            .ok_or("环境已变更")?;
-        if dialog == 3 && item.running {
-            return Err("请先停止运行，再删除此环境".into());
-        }
-        ui.set_name(item.label);
-        let (_, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
-        ui.set_seed(if item.seed.is_empty() {
-            seed()
-        } else {
-            item.seed
-        });
-        if dialog == 2 {
-            if let Some(p) = cfg["proxy"].as_str() {
-                match proxy::Address::parse(p) {
-                    Ok(p) => set_address(ui, p),
-                    Err(_) => {
-                        ui.set_raw(p.into());
-                        ui.set_notice("请检查原代理格式".into());
-                    }
+        item.seed
+    });
+    if dialog == 2 {
+        if let Some(p) = cfg["proxy"].as_str() {
+            match proxy::Address::parse(p) {
+                Ok(p) => set_address(ui, p),
+                Err(_) => {
+                    ui.set_raw(p.into());
+                    ui.set_notice("请检查原代理格式".into());
                 }
             }
         }
@@ -271,11 +277,7 @@ fn request(ui: &Monitor) -> Result<Value> {
                 .filter(|v| *v > 0)
                 .ok_or("种子范围为 1 至 4294967295")?;
             cfg = json!({"name":name,"seed":seed});
-            if ui.get_menu_index() < 0 {
-                "create"
-            } else {
-                "edit"
-            }
+            "edit"
         }
         2 => {
             if [
@@ -540,10 +542,19 @@ pub fn gui() -> Result<()> {
         }
     });
     enum Task {
+        Create,
         Select(i64),
         Save(Value),
     }
     let (tx, rx) = mpsc::channel();
+    let create = tx.clone();
+    let weak = ui.as_weak();
+    ui.on_create_profile(move || {
+        let w = weak.unwrap();
+        if !w.get_saving() && create.send(Task::Create).is_ok() {
+            w.set_saving(true);
+        }
+    });
     let choose = tx.clone();
     let weak = ui.as_weak();
     ui.on_choose(move |i| {
@@ -563,9 +574,7 @@ pub fn gui() -> Result<()> {
         match request(&w) {
             Ok(a) => {
                 if tx.send(Task::Save(a)).is_ok() {
-                    if w.get_dialog() == 1 && w.get_menu_index() < 0 {
-                        w.set_notice("正在采集指纹…".into());
-                    } else if w.get_dialog() == 2 {
+                    if w.get_dialog() == 2 {
                         w.set_notice("正在检测出口 IP…".into());
                     }
                     w.set_saving(true);
@@ -591,6 +600,13 @@ pub fn gui() -> Result<()> {
                 }
                 match task.take() {
                     Some(Task::Select(id)) => selected = id,
+                    Some(Task::Create) => {
+                        let a = new_profile()?;
+                        let id = a["id"].as_i64().ok_or("编号无效")?;
+                        store(a)?;
+                        selected = id;
+                        saved = true;
+                    }
                     Some(Task::Save(a)) => {
                         let id = a["id"].as_i64().unwrap_or_default();
                         let delete = a["action"] == "delete";
@@ -639,11 +655,12 @@ pub fn gui() -> Result<()> {
                 Ok(s) => s,
                 Err(e) => {
                     let e = e.as_str();
-                    if w.get_saving() {
-                        w.set_saving(false);
-                        w.set_notice(e.into());
+                    w.set_saving(false);
+                    if w.get_dialog() == 0 {
+                        toast(&w, e);
+                        w.set_toast_error(true);
                     } else {
-                        toast(&w, e)
+                        w.set_notice(e.into());
                     }
                     return;
                 }
@@ -698,7 +715,7 @@ pub fn gui() -> Result<()> {
                 let message = match w.get_dialog() {
                     3 => "已删除环境",
                     2 => "已保存代理",
-                    _ if w.get_menu_index() < 0 => {
+                    0 => {
                         w.set_page(0);
                         "已创建环境"
                     }

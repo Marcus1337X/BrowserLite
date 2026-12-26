@@ -107,7 +107,6 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         mid = width/2
         print("Ready", width, height, scale)
         click(90, height - bar * 1.5)
-        click(mid + 165, height/2 + 119)
         assert Fixture.collecting.wait(40), "Browser never reached exit detection"
         try:
             assert not envs(), "New environment published before collection"

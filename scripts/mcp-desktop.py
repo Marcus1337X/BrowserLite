@@ -171,7 +171,10 @@ def removal():
     call("browserlite",action="delete",id=ident)
     data = exe.parent/"data"
     with sqlite3.connect((data/"browser.db").as_uri()+"?mode=ro",uri=True) as db:
-        for table in ("flows","bodies","recording","events","log","tasks","debugging","exit_info"):
+        tables = ["flows","bodies","recording","events","log","tasks","debugging","exit_info"]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='recording_changes'").fetchone():
+            tables.append("recording_changes")
+        for table in tables:
             key = "id" if table=="log" else "env"
             check("remove "+table,not db.execute(f"SELECT 1 FROM {table} WHERE {key}=?",(ident,)).fetchone())
     check("released session",not list((data/"sessions").glob(str(ident)+".*")))

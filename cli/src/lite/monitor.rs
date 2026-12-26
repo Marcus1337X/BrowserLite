@@ -433,6 +433,39 @@ fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
     s["cpu"] = json!(format!("{cpu:.1}%"));
     Ok(s)
 }
+fn mcp_creating(c: &Connection) -> Result<bool> {
+    let pid: Option<u32> = c
+        .query_row(
+            "SELECT e.owner FROM mcp_creation m JOIN env e ON e.id=m.id
+             WHERE e.cfg IS NULL AND e.owner IS NOT NULL LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(pid.is_some_and(crate::connection::is_pid_alive))
+}
+
+#[test]
+fn progress_requires_a_live_unpublished_mcp_creation() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = db(dir.path()).unwrap();
+    c.execute(
+        "INSERT INTO env(id,owner) VALUES(123456,?)",
+        [std::process::id()],
+    )
+    .unwrap();
+    assert!(!mcp_creating(&c).unwrap());
+    c.execute("INSERT INTO mcp_creation VALUES(123456)", []).unwrap();
+    assert!(mcp_creating(&c).unwrap());
+    c.execute("DELETE FROM env WHERE id=123456", []).unwrap();
+    assert!(!mcp_creating(&c).unwrap());
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM mcp_creation", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
+
 pub fn gui() -> Result<()> {
     let ui = Monitor::new()?;
     let preview = preview::install(&ui);
@@ -604,8 +637,11 @@ pub fn gui() -> Result<()> {
         }
     });
     let (out, updates) = mpsc::channel();
+    let (progress, changes) = mpsc::channel();
     std::thread::spawn(move || {
         let mut sys = System::new();
+        let mut watcher = None;
+        let mut creating = false;
         let mut selected = 0;
         let mut prepared = false;
         let mut task = None;
@@ -615,6 +651,12 @@ pub fn gui() -> Result<()> {
             let result = (|| -> Result<Value> {
                 if !prepared {
                     bundle::prepare()?;
+                    let c = Connection::open_with_flags(
+                        root().join("browser.db"),
+                        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                    )?;
+                    c.busy_timeout(Duration::from_millis(25))?;
+                    watcher = Some(c);
                     prepared = true;
                 }
                 match task.take() {
@@ -645,10 +687,32 @@ pub fn gui() -> Result<()> {
             if out.send((result, selected, saved, writing)).is_err() {
                 break;
             }
-            match rx.recv_timeout(Duration::from_secs(4)) {
-                Ok(t) => task = Some(t),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(_) => break,
+            // Check only the indexed marker between normal four-second snapshots.
+            let deadline = std::time::Instant::now() + Duration::from_secs(4);
+            loop {
+                if let Some(active) = watcher.as_ref().and_then(|c| mcp_creating(c).ok()) {
+                    if active != creating {
+                        creating = active;
+                        if progress.send(active).is_err() {
+                            return;
+                        }
+                        if !active {
+                            break; // Refresh the environment list immediately.
+                        }
+                    }
+                }
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                match rx.recv_timeout(left.min(Duration::from_millis(250))) {
+                    Ok(t) => {
+                        task = Some(t);
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(_) => return,
+                }
             }
         }
     });
@@ -659,6 +723,9 @@ pub fn gui() -> Result<()> {
         Duration::from_millis(180),
         move || {
             preview();
+            if let Some(active) = changes.try_iter().last() {
+                weak.unwrap().set_mcp_creating(active);
+            }
             let Ok((result, selected, saved, writing)) = updates.try_recv() else {
                 return;
             };

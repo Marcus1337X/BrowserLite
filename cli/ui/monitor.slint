@@ -172,7 +172,8 @@ export component Monitor inherits Window {
     in-out property <int> selection: -1;
     in-out property <string> toast;
     in-out property <bool> toast-error;
-    private property <bool> creating: saving && dialog == 0;
+    in property <bool> mcp-creating;
+    private property <bool> creating: (saving || mcp-creating) && dialog == 0;
     in-out property <string> notice;
     in-out property <int> dialog;
     in-out property <string> target;
@@ -300,7 +301,7 @@ export component Monitor inherits Window {
                     Icon { width: 19px; source: @image-url("art/plus.svg"); }
                     Label { text: "添加环境"; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
                 }
-                plus := TouchArea { enabled: root.ready && !root.saving && root.profiles.length < 10; mouse-cursor: pointer; clicked => { root.create-profile(); } }
+                plus := TouchArea { enabled: root.ready && !root.saving && !root.mcp-creating && root.profiles.length < 10; mouse-cursor: pointer; clicked => { root.create-profile(); } }
             }
             Rectangle { x: parent.width - 1px; width: 1px; background: #cfcfd6; }
         }
@@ -533,13 +534,18 @@ export component Monitor inherits Window {
     }
     if root.saving: TouchArea {}
     if root.creating: Rectangle {
-        width: 156px; height: 104px; background: #242c39f5; border-radius: 16px;
+        width: 156px; height: root.mcp-creating ? 126px : 104px; background: #242c39f5; border-radius: 16px;
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
+        TouchArea {}
         Spinner { x: (parent.width - self.width) / 2; y: 19px; }
         Label {
             y: 62px; width: parent.width; height: 22px; horizontal-alignment: center;
             text: "正在生成指纹"; font-size: 15px; font-weight: 600; color: white;
+        }
+        if root.mcp-creating: Label {
+            y: 86px; width: parent.width; height: 20px; horizontal-alignment: center;
+            text: "通过 MCP 创建"; font-size: 12px; color: #c9ced7;
         }
     }
     if root.toast != "" && !root.creating: Rectangle {

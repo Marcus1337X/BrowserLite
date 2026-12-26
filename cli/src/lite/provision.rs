@@ -54,6 +54,12 @@ impl Slot {
         {
             return Err("编号已占用，请重新添加".into());
         }
+        // Only an unpublished MCP creation gets a progress indicator. A
+        // fingerprint refresh also reserves a slot but never sets this marker.
+        tx.execute("DELETE FROM mcp_creation", [])?;
+        if creating && super::enabled() {
+            tx.execute("INSERT INTO mcp_creation(id) VALUES(?)", [id])?;
+        }
         tx.commit()?;
         Ok(Self(id))
     }

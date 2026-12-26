@@ -17,10 +17,9 @@ fn clear(ui: &Monitor) {
 // cancels even an idle socket and prevents delivery after an environment switch.
 pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
     let weak = ui.as_weak();
-    let (zoom, _) = watch::channel(false);
+    let (zoom, _) = watch::channel(None);
     let size = zoom.clone();
     ui.on_expand_frame(move |expanded| {
-        size.send_replace(expanded);
         if let Some(ui) = weak.upgrade() {
             ui.window().set_fullscreen(expanded);
         }
@@ -31,6 +30,7 @@ pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
     ui.on_watch_feed(move |id| {
         let ui = weak.unwrap();
         slot.borrow_mut().take();
+        zoom.send_replace(None);
         clear(&ui);
         ui.set_unavailable(false);
         if id.is_empty() {
@@ -66,10 +66,19 @@ pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
     move || {
         let mut slot = current.borrow_mut();
         let Some(rx) = slot.as_mut() else { return };
+        let ui = weak.unwrap();
+        // Fullscreen resize is asynchronous. Use the window's physical pixels
+        // after the OS has resized it, including changes in monitor or DPI.
+        let target = ui.get_expanded().then(|| {
+            let pixels = ui.window().size();
+            (pixels.width.max(1), pixels.height.max(1))
+        });
+        if *size.borrow() != target {
+            size.send_replace(target);
+        }
         if matches!(rx.has_changed(), Ok(false)) {
             return;
         }
-        let ui = weak.unwrap();
         let frame = rx.borrow_and_update();
         if let Some(img) = frame.as_ref() {
             let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
@@ -90,7 +99,7 @@ pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
 async fn receive(
     id: &str,
     tx: &watch::Sender<Frame>,
-    expanded: &mut watch::Receiver<bool>,
+    expanded: &mut watch::Receiver<Option<(u32, u32)>>,
 ) -> Result<()> {
     use crate::session_files::SessionFile;
     use tokio::time::timeout;
@@ -104,9 +113,12 @@ async fn receive(
     }
     let mut previous = String::new();
     loop {
-        let large = *expanded.borrow_and_update();
-        let size = if large { "large" } else { "small" };
-        ws.send(Message::Text(size.into())).await?;
+        let target = *expanded.borrow_and_update();
+        let size = match target {
+            Some((w, h)) => format!("screen:{w}x{h}"),
+            None => "small".to_owned(),
+        };
+        ws.send(Message::Text(size)).await?;
         let Some(Ok(Message::Text(text))) = timeout(Duration::from_secs(6), ws.next()).await? else {
             break;
         };
@@ -118,11 +130,12 @@ async fn receive(
             let mut reader =
                 image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Jpeg);
             let mut limits = image::Limits::default();
-            limits.max_image_width = Some(4096);
-            limits.max_image_height = Some(4096);
+            limits.max_image_width = Some(8192);
+            limits.max_image_height = Some(8192);
+            limits.max_alloc = Some(160 * 1024 * 1024);
             reader.limits(limits);
             let img = reader.decode()?;
-            let (w, h) = if large { (1280, 720) } else { (800, 450) };
+            let (w, h) = target.unwrap_or((800, 450));
             let img = if img.width() > w || img.height() > h {
                 img.thumbnail(w, h)
             } else {

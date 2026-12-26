@@ -456,6 +456,10 @@ export component Monitor inherits Window {
                 text: !root.current.running ? "环境未运行" : root.unavailable ? "画面重连中…" : "正在连接…";
                 horizontal-alignment: center; color: #adb1ba;
             }
+            if root.expanded: Rectangle {
+                width: parent.width; height: parent.height;
+                border-width: 1px; border-color: #74767b;
+            }
             TouchArea {
                 enabled: root.has-frame || root.expanded;
                 mouse-cursor: pointer;

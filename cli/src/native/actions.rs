@@ -14506,6 +14506,10 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
                     }
                     match event.params.get("state").and_then(|v| v.as_str()) {
                         Some("completed") => {
+                            // Page completion can precede the Browser event carrying filePath.
+                            if managed && event.method == "Page.downloadProgress" {
+                                continue;
+                            }
                             saved_file = event.params["filePath"].as_str().map(PathBuf::from);
                             break;
                         }

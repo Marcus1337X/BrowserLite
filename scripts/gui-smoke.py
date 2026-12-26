@@ -20,6 +20,7 @@ user = ctypes.WinDLL("user32", use_last_error=True)
 user.SetProcessDPIAware()
 enum = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 windows = []
+TOP = 40
 
 
 @enum
@@ -91,7 +92,7 @@ def window_bounds(handle):
 
 def preview_round_trips():
     click(80, row)
-    click(first_tab + 90 + gap, 16)
+    click(first_tab + 90 + gap, TOP / 2)
 
     def open_view():
         if not preview_window():
@@ -115,7 +116,7 @@ def preview_round_trips():
             assert window_bounds(hwnd) == before
     user.ShowWindow(hwnd, 9)
     wait(lambda: not user.IsZoomed(hwnd))
-    click(first_tab, 16)
+    click(first_tab, TOP / 2)
     print("Preview closes on single click and preserves normal and maximized bounds")
 
 
@@ -186,13 +187,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         scale = user.GetDpiForWindow(hwnd)/96
         width, height = rect.right/scale, rect.bottom/scale
         bar = max(48, min(67, height*.0854))
-        row = 32 + bar + 30
+        row = TOP + bar + 30
         mid = width/2
         print("Ready", width, height, scale)
         gap = max(8, min(26, (width - 788) / 4))
         first_tab = max(184, min(218, width * .2094)) + 45
-        click(first_tab + 3 * (90 + gap), 16)
-        command_y = 32 + bar + (height - 32 - 2 * bar) / 6 + 21.5
+        click(first_tab + 3 * (90 + gap), TOP / 2)
+        command_y = TOP + bar + (height - TOP - 2 * bar) / 6 + 21.5
         previous = user.GetClipboardSequenceNumber()
         click(260, command_y)
         wait(lambda: user.GetClipboardSequenceNumber() != previous)
@@ -207,7 +208,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         assert servers["BrowserLite"] == {"command":str(exe),"args":["--mcp"]}
         assert user.GetClipboardSequenceNumber() == clipboard
         print("Copy and one-click setup use separate controls")
-        click(first_tab, 16)
+        click(first_tab, TOP / 2)
         click(90, height - bar * 1.5)
         assert Fixture.collecting.wait(40), "Browser never reached exit detection"
         try:
@@ -380,7 +381,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
 
         def caption_button(from_right):
             assert user.GetClientRect(hwnd, ctypes.byref(rect))
-            click(rect.right / scale - (from_right + .5) * 46, 16)
+            click(rect.right / scale - (from_right + .5) * 46, TOP / 2)
 
         caption_button(1)
         wait(lambda: user.IsZoomed(hwnd))

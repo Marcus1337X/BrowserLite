@@ -300,7 +300,7 @@ fn manage(
             c.execute("UPDATE env SET selected=1 WHERE id=(SELECT min(id) FROM env WHERE cfg IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM env WHERE selected=1)",[])?;
             // Keep only the retired number. Never reuse a deleted identity.
             events::manage(c, dir, id, &json!({"action":"clear_records"}))?;
-            for table in ["exit_info", "flows", "tasks", "recording", "debugging"] {
+            for table in ["exit_info", "flows", "tasks", "recording", "recording_changes", "debugging"] {
                 c.execute(&format!("DELETE FROM {table} WHERE env=?"), [id])?;
             }
             c.execute("DELETE FROM log WHERE id=?", [id])?;

@@ -954,6 +954,20 @@ impl Default for RequestTracker {
 }
 
 impl RequestTracker {
+    /// Keep a stable lookup key for completed redirects. Only the live
+    /// request may use Chromium's shared ID to retrieve a response body.
+    pub fn archive_redirect(&mut self, request_id: &str) {
+        if let Some(i) = self.entries.iter().rposition(|r| r.request_id == request_id) {
+            static HOP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let serial = HOP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.entries[i].request_id = format!("bl-hop-{serial}-{request_id}");
+            self.total -= self.weights[i];
+            self.weights[i] = tracked_request_weight(&self.entries[i]);
+            self.total += self.weights[i];
+            self.finished[i] = true;
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),

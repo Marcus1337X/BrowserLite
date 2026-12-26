@@ -1332,6 +1332,18 @@ impl CdpClient {
             needs_renderer: needs_renderer(method),
         };
         self.ensure_answerable(method, &route)?;
+        // Keep a bounded recovery window for responses that finish before
+        // streamResourceContent attaches. Re-enabling Network resets the limits.
+        let params = if method == "Network.enable" && std::env::var_os("BROWSERLITE_ENV").is_some() {
+            let mut options = params.unwrap_or_else(|| serde_json::json!({}));
+            if let Some(fields) = options.as_object_mut() {
+                fields.entry("maxResourceBufferSize").or_insert(10_000_000.into());
+                fields.entry("maxTotalBufferSize").or_insert(100_000_000.into());
+            }
+            Some(options)
+        } else {
+            params
+        };
         let mut screenshot_guard = self.acquire_screenshot_gate(method).await;
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
 

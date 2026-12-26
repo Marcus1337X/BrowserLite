@@ -37,6 +37,8 @@ struct Body {
     expected: u64,
     failure: Option<String>,
     stream_missed: bool,
+    empty_allowed: bool,
+    charset: Option<&'static encoding_rs::Encoding>,
 }
 pub(super) fn metadata(value: &Value) -> String {
     let fields: std::collections::BTreeMap<_, _> = value
@@ -83,6 +85,10 @@ impl Body {
             expected: 0,
             failure: None,
             stream_missed: false,
+            empty_allowed: matches!(meta["status"].as_u64(), Some(204 | 205 | 304))
+                || content_length(&meta["headers"]) == Some(0),
+            charset: meta["charset"].as_str().filter(|s| !s.is_empty())
+                .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes())),
         })
     }
     fn encoded(&mut self, s: &str) {
@@ -102,7 +108,7 @@ impl Body {
     }
     fn needs_buffer(&self) -> bool {
         self.progress.bytes == 0
-            && (1..=1024 * 1024).contains(&self.expected)
+            && (1..=10_000_000).contains(&self.expected)
             && (self.failure.is_none() || self.stream_missed)
     }
     fn buffered(&mut self, data: &Value) {
@@ -113,8 +119,23 @@ impl Body {
         self.failure = None;
         if data["base64Encoded"] == true {
             self.encoded(body);
-        } else if let Err(e) = self.progress.append(&mut self.file, body.as_bytes()) {
-            self.failure = Some(e.to_string());
+        } else {
+            // CDP returns decoded text for a buffered response. Undo the
+            // browser's legacy decoding only if the conversion is lossless.
+            let bytes = if body.len() as u64 != self.expected {
+                let encoding = self.charset.unwrap_or(encoding_rs::WINDOWS_1252);
+                let (raw, _, errors) = encoding.encode(body);
+                if errors || raw.len() as u64 != self.expected || body.contains('\u{fffd}') {
+                    self.failure = Some("cannot recover original response encoding".into());
+                    return;
+                }
+                raw
+            } else {
+                std::borrow::Cow::Borrowed(body.as_bytes())
+            };
+            if let Err(e) = self.progress.append(&mut self.file, &bytes) {
+                self.failure = Some(e.to_string());
+            }
         }
     }
     fn finish(self, c: &Connection, reason: Option<&str>) -> rusqlite::Result<()> {
@@ -366,10 +387,11 @@ pub fn attach(client: &Arc<CdpClient>) {
             return;
         }
         let mut uploads = HashMap::<(Option<String>, String), Body>::new();
-        let mut recording = default;
+        let mut decisions = HashMap::<(Option<String>, String), (bool, bool)>::new();
         let mut open = HashMap::<(Option<String>, String), Body>::new();
         while let Some(mut event) = events.recv().await {
             if lost.swap(false, Ordering::SeqCst) {
+                decisions.clear();
                 for (_, b) in open.drain().chain(uploads.drain()) {
                     let _ = b.finish(&c, Some("CDP queue overflow"));
                 }
@@ -397,24 +419,39 @@ pub fn attach(client: &Arc<CdpClient>) {
                 event.method = "BrowserLite.pageException".into();
                 event.params = details;
             }
+            let p = &event.params;
+            let request = p["requestId"].as_str().unwrap_or("");
+            let key = (event.session_id.clone(), request.to_owned());
+            // Decide once at request start, not when this disk writer drains
+            // its queue. Preserve that choice through redirects and completion.
+            if event.method == "Network.requestWillBeSent" && !request.is_empty() {
+                let stamp = p["wallTime"].as_f64().map(|s| (s * 1e6) as i64).unwrap_or(i64::MAX);
+                let record = c.query_row(
+                    "SELECT enabled FROM recording_changes WHERE env=? AND at_us<=?
+                     ORDER BY at_us DESC LIMIT 1", params![id,stamp], |r| r.get::<_,bool>(0)
+                ).optional().map(|x| x.unwrap_or(default)).unwrap_or(false);
+                let old = decisions.get(&key).map(|x| x.0);
+                let enabled = if p.get("redirectResponse").is_some() { old.unwrap_or(record) } else { record };
+                decisions.insert(key.clone(), (enabled, p["request"]["method"] == "HEAD"));
+            }
+            let decision = if matches!(event.method.as_str(),"Network.loadingFailed" | "Network.loadingFinished") {
+                decisions.remove(&key)
+            } else {
+                decisions.get(&key).copied()
+            };
+            let recording = !event.method.starts_with("Network.") || decision.map(|v| v.0).unwrap_or_else(|| {
+                c.query_row("SELECT enabled FROM recording WHERE env=?", [id], |r| r.get(0))
+                    .optional().map(|v| v.unwrap_or(default)).unwrap_or(false)
+            });
+            if !recording {
+                continue;
+            }
             if event.method != "Network.dataReceived" {
-                recording = c
-                    .query_row("SELECT enabled FROM recording WHERE env=?", [id], |r| {
-                        r.get(0)
-                    })
-                    .unwrap_or(default);
-                if recording || !event.method.starts_with("Network.") {
-                    if let Err(err) = events::record(&c, id, &session, &event) {
-                        eprintln!("{err}")
-                    }
+                if let Err(err) = events::record(&c, id, &session, &event) {
+                    eprintln!("{err}")
                 }
             }
-            let p = &event.params;
-            let Some(request) = p["requestId"].as_str() else {
-                continue;
-            };
-            let key = (event.session_id.clone(), request.to_owned());
-            if !recording && !open.contains_key(&key) && !uploads.contains_key(&key) {
+            if request.is_empty() {
                 continue;
             }
             match event.method.as_str() {
@@ -454,6 +491,11 @@ pub fn attach(client: &Arc<CdpClient>) {
                     else {
                         continue;
                     };
+                    b.empty_allowed |= decision.is_some_and(|(_, head)| head);
+                    if b.empty_allowed {
+                        open.insert(key, b);
+                        continue;
+                    }
                     match client
                         .send_command(
                             "Network.streamResourceContent",
@@ -483,7 +525,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                 }
                 "Network.loadingFinished" | "Network.loadingFailed" => {
                     // Fast and cached responses can finish before streaming starts.
-                    // Only recover a known small, empty response from this CDP session.
+                    // Recover within the bounded browser buffer, never on failure.
                     if event.method == "Network.loadingFinished" {
                         if let Some(b) = open.get_mut(&key).filter(|b| b.needs_buffer()) {
                             let Some(client) = weak.upgrade() else { break };

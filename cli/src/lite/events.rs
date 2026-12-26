@@ -9,6 +9,7 @@ CREATE INDEX IF NOT EXISTS event_env ON events(env,seq);
 CREATE INDEX IF NOT EXISTS event_request ON events(env,session,tab,request);
 CREATE TABLE IF NOT EXISTS flows(env INTEGER,name TEXT,steps TEXT,PRIMARY KEY(env,name));
 CREATE TABLE IF NOT EXISTS recording(env INTEGER PRIMARY KEY,enabled INTEGER);
+CREATE TABLE IF NOT EXISTS recording_changes(env INTEGER,at_us INTEGER,enabled INTEGER,PRIMARY KEY(env,at_us));
 ";
 pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> rusqlite::Result<()> {
     let p = &event.params;
@@ -127,6 +128,9 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         }
         "record_start" | "record_stop" => {
             let enabled = action == "record_start";
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_micros() as i64;
+            c.execute("INSERT OR IGNORE INTO recording_changes SELECT env,0,enabled FROM recording WHERE env=?", [id])?;
+            c.execute("INSERT OR REPLACE INTO recording_changes VALUES(?,?,?)", params![id,now,enabled])?;
             c.execute(
                 "INSERT OR REPLACE INTO recording VALUES(?,?)",
                 params![id, enabled],

@@ -3639,7 +3639,7 @@ impl DaemonState {
                                             &request_id,
                                             redirect,
                                         );
-                                        self.tracked_requests.mark_finished(&request_id);
+                                        self.tracked_requests.archive_redirect(&request_id);
                                     }
                                     let headers =
                                         network::clip_cdp_header_object(request.get("headers"));
@@ -20185,8 +20185,8 @@ pub(crate) async fn handle_request_detail(
         .and_then(|v| v.as_str())
         .ok_or("Missing 'requestId' parameter")?;
 
-    // Redirect hops share a request id; the last one is the response a body
-    // belongs to.
+    // Historical redirect IDs identify metadata only. Never attach the
+    // final target's body to one of its preceding hops.
     let entry = state
         .tracked_requests
         .iter()
@@ -20195,6 +20195,9 @@ pub(crate) async fn handle_request_detail(
         .ok_or("Request not found")?;
 
     let mut result = serde_json::to_value(entry).unwrap_or(json!({}));
+    if request_id.starts_with("bl-hop-") {
+        return Ok(result);
+    }
 
     if let Some(ref mgr) = state.browser {
         if let Ok(session_id) = mgr.active_session_id() {

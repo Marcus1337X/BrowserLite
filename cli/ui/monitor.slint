@@ -66,14 +66,14 @@ component Metric inherits Rectangle {
     }
 }
 component Spinner inherits Rectangle {
-    width: 18px; height: 18px;
+    width: 32px; height: 32px;
     private property <int> step: 0;
     Timer { interval: 95ms; running: true; triggered => { root.step = mod(root.step + 1, 8); } }
     for i in 8: Rectangle {
-        width: 3px; height: 3px; border-radius: 1.5px;
-        x: 7.5px + 7px * Math.cos(i * 45deg);
-        y: 7.5px + 7px * Math.sin(i * 45deg);
-        background: #0878e5;
+        width: 4px; height: 4px; border-radius: 2px;
+        x: 14px + 12px * Math.cos(i * 45deg);
+        y: 14px + 12px * Math.sin(i * 45deg);
+        background: white;
         opacity: 1 - mod(root.step + 8 - i, 8) * 0.11;
     }
 }
@@ -286,12 +286,8 @@ export component Monitor inherits Window {
                 opacity: root.profiles.length >= 10 ? 0.45 : 1;
                 Rectangle { y: 0; height: 1px; background: #cfcfd6; }
                 HorizontalLayout { alignment: center; spacing: 8px;
-                    Rectangle {
-                        width: 18px;
-                        if root.creating: Spinner {}
-                        if !root.creating: Icon { width: 17px; source: @image-url("art/plus.svg"); }
-                    }
-                    Label { text: root.creating ? "采集中…" : "添加环境"; font-weight: 600; }
+                    Icon { width: 17px; source: @image-url("art/plus.svg"); }
+                    Label { text: "添加环境"; font-weight: 600; }
                 }
                 plus := TouchArea { enabled: root.ready && !root.saving && root.profiles.length < 10; mouse-cursor: pointer; clicked => { root.create-profile(); } }
             }
@@ -498,7 +494,17 @@ export component Monitor inherits Window {
         }
     }
     if root.saving: TouchArea {}
-    if root.toast != "": Rectangle {
+    if root.creating: Rectangle {
+        width: 156px; height: 104px; background: #242c39f5; border-radius: 16px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        Spinner { x: (parent.width - self.width) / 2; y: 19px; }
+        Label {
+            y: 62px; width: parent.width; height: 22px; horizontal-alignment: center;
+            text: "正在生成指纹"; font-size: 15px; font-weight: 600; color: white;
+        }
+    }
+    if root.toast != "" && !root.creating: Rectangle {
         width: min(root.width - 30px,toast-text.preferred-width + 76px); height: 48px; background: #242c39f5; border-radius: 11px;
         HorizontalLayout { alignment: center; spacing: 10px;
             Label { text: root.toast-error ? "!" : "✓"; font-size: 20px; color: root.toast-error ? #ffcf8a : #8beeaf; }

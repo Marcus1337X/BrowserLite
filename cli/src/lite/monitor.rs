@@ -552,6 +552,7 @@ pub fn gui() -> Result<()> {
     ui.on_create_profile(move || {
         let w = weak.unwrap();
         if !w.get_saving() && create.send(Task::Create).is_ok() {
+            w.set_toast("".into());
             w.set_saving(true);
         }
     });
@@ -713,19 +714,21 @@ pub fn gui() -> Result<()> {
             w.set_disk(string(&s["disk"]).into());
             if saved {
                 let message = match w.get_dialog() {
-                    3 => "已删除环境",
-                    2 => "已保存代理",
+                    3 => Some("已删除环境"),
+                    2 => Some("已保存代理"),
                     0 => {
                         w.set_page(0);
-                        "已创建环境"
+                        None
                     }
-                    _ => "已保存环境",
+                    _ => Some("已保存环境"),
                 };
                 w.set_saving(false);
                 w.set_dialog(0);
                 w.set_password("".into());
                 w.set_raw("".into());
-                toast(&w, message);
+                if let Some(message) = message {
+                    toast(&w, message);
+                }
             }
             w.set_ready(true);
         },

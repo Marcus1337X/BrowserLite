@@ -24,8 +24,10 @@ class NetworkFixture(Fixture):
         elif self.path in ("/compressed","/zip-utf8"):
             mime = "text/plain" if self.path == "/compressed" else "text/plain; charset=utf-8"
             self.send(COMPRESSED, mime, Content_Encoding="gzip")
-        elif self.path == "/large":
+        elif self.path == "/large" or self.path.startswith("/repeat/"):
             self.send(BINARY, "application/octet-stream")
+        elif self.path.startswith(("/paused/", "/resumed/")):
+            self.send(self.path.encode())
         elif self.path == "/paced":
             self.send_response(200)
             self.send_header("Content-Type","application/octet-stream")
@@ -214,6 +216,36 @@ def run(web, js, call, check, ident, base, root):
 
     for path in ("large", "paced"):
         verify_large(path)
+
+    sizes = js("""(async()=>{
+        const sizes=[];
+        for(let i=0;i<10;i++){
+            const r=await fetch('/repeat/'+i);
+            sizes.push((await r.arrayBuffer()).byteLength);
+        }
+        return sizes;
+    })()""")
+    time.sleep(2)
+    repeated = pages("bodies",url="/repeat/")
+    verified = {r["url"] for r in repeated if matches(r,BINARY)}
+    print("Rapid 8 MiB browser sizes",sizes,"captured", [r["bytes"] for r in repeated])
+    print("Rapid capture errors",Counter(r["error"] for r in repeated))
+    check("ten rapid browser downloads", sizes==[len(BINARY)]*10)
+    check("ten rapid captures",len(repeated)==10 and verified=={base+"/repeat/"+str(i) for i in range(10)})
+
+    for i in range(30):
+        app("record_stop")
+        assert fetch("paused/"+str(i))=="/paused/"+str(i)
+        app("record_start")
+        assert fetch("resumed/"+str(i))=="/resumed/"+str(i)
+    time.sleep(1)
+    for label, expected_count in [("paused",0),("resumed",30)]:
+        path = "/"+label+"/"
+        bodies = pages("bodies",url=path)
+        requests = pages("timeline",url=path,config={"event":"Network.requestWillBeSent"})
+        print("Switch",label,"request events",len(requests),"body count",len(bodies))
+        check(label+" recording boundary",len(requests)==len(bodies)==expected_count
+              and {r["url"] for r in bodies}=={base+path+str(i) for i in range(expected_count)})
 
     for delay, endpoint in [(0,"off"),(.5,"xhr")]:
         before = len(pages("bodies",url="/"+endpoint))

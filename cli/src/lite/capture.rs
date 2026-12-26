@@ -347,7 +347,7 @@ pub fn attach(client: &Arc<CdpClient>) {
     else {
         return;
     };
-    let (mut events, lost) = client.subscribe_methods_bounded_with_loss(
+    let (mut events, lost) = client.subscribe_capture(
         &[
             "Network.webSocketCreated",
             "Network.webSocketWillSendHandshakeRequest",
@@ -374,7 +374,6 @@ pub fn attach(client: &Arc<CdpClient>) {
             "Network.loadingFinished",
             "Network.loadingFailed",
         ],
-        128,
     );
     let weak = Arc::downgrade(client);
     let session = uuid::Uuid::new_v4().to_string();
@@ -389,7 +388,7 @@ pub fn attach(client: &Arc<CdpClient>) {
         let mut uploads = HashMap::<(Option<String>, String), Body>::new();
         let mut decisions = HashMap::<(Option<String>, String), (bool, bool)>::new();
         let mut open = HashMap::<(Option<String>, String), Body>::new();
-        while let Some(mut event) = events.recv().await {
+        while let Some((mut event, _permit)) = events.recv().await {
             if lost.swap(false, Ordering::SeqCst) {
                 decisions.clear();
                 for (_, b) in open.drain().chain(uploads.drain()) {

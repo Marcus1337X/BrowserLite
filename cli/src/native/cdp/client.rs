@@ -267,7 +267,14 @@ type PrivateSessions = Arc<std::sync::Mutex<HashMap<String, mpsc::Sender<CdpEven
 /// cannot keep up should lose frames, not stall the reader.
 const PRIVATE_SESSION_BUFFER: usize = 16;
 
+type CaptureItem = (CdpEvent, tokio::sync::OwnedSemaphorePermit);
+
 enum MethodTapSender {
+    Capture {
+        tx: mpsc::Sender<CaptureItem>,
+        budget: Arc<tokio::sync::Semaphore>,
+        lost: Arc<AtomicBool>,
+    },
     Unbounded(mpsc::UnboundedSender<CdpEvent>),
     /// A bounded tap, and the flag a consumer checks to learn that it missed an
     /// event. A caller that must not conclude the stream was complete asks for
@@ -278,6 +285,7 @@ enum MethodTapSender {
 impl MethodTapSender {
     fn is_closed(&self) -> bool {
         match self {
+            Self::Capture { tx, .. } => tx.is_closed(),
             Self::Unbounded(tx) => tx.is_closed(),
             Self::Bounded(tx, _) => tx.is_closed(),
         }
@@ -285,6 +293,25 @@ impl MethodTapSender {
 
     fn deliver(&self, event: CdpEvent) -> bool {
         match self {
+            Self::Capture { tx, budget, lost } => {
+                // Leave room for small progress/terminal events while the writer
+                // is awaiting a buffered body. Never block the CDP reader.
+                let bytes = event.params["data"].as_str().map_or(0, str::len)
+                    + event.params["request"]["postData"].as_str().map_or(0, str::len)
+                    + event.params["request"]["postDataEntries"].as_array()
+                        .into_iter().flatten().map(|v| v["bytes"].as_str().map_or(0, str::len)).sum::<usize>()
+                    + event.params["response"]["payloadData"].as_str().map_or(0, str::len);
+                let cost = u32::try_from(bytes).unwrap_or(u32::MAX).max(1);
+                if let Ok(permit) = budget.clone().try_acquire_many_owned(cost) {
+                    match tx.try_send((event, permit)) {
+                        Ok(()) => return true,
+                        Err(mpsc::error::TrySendError::Closed(_)) => return false,
+                        Err(mpsc::error::TrySendError::Full(_)) => {}
+                    }
+                }
+                lost.store(true, Ordering::Release);
+                true
+            }
             Self::Unbounded(tx) => tx.send(event).is_ok(),
             Self::Bounded(tx, dropped) => match tx.try_send(event) {
                 Ok(()) => true,
@@ -1477,6 +1504,24 @@ impl CdpClient {
         taps.retain(|(_, existing)| !existing.is_closed());
         taps.push((methods, MethodTapSender::Unbounded(tx)));
         rx
+    }
+
+    pub(crate) fn subscribe_capture(
+        &self,
+        methods: &'static [&'static str],
+    ) -> (mpsc::Receiver<CaptureItem>, Arc<AtomicBool>) {
+        let (tx, rx) = mpsc::channel(4096);
+        let lost = Arc::new(AtomicBool::new(false));
+        let mut taps = self.method_taps.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.closed.load(Ordering::SeqCst) {
+            taps.retain(|(_, existing)| !existing.is_closed());
+            taps.push((methods, MethodTapSender::Capture {
+                tx,
+                budget: Arc::new(tokio::sync::Semaphore::new(24 * 1024 * 1024)),
+                lost: lost.clone(),
+            }));
+        }
+        (rx, lost)
     }
 
     /// Deliver events whose method is in `methods` into a bounded queue.

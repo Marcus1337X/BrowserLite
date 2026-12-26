@@ -235,8 +235,10 @@ def run(web, js, call, check, ident, base, root):
             break
         time.sleep(.25)
     print("Rapid capture drain seconds",round(time.monotonic()-ended,2))
-    print("Rapid timeline counts", {method:len(pages("timeline",url="/repeat/",config={"event":"Network."+method}))
-          for method in ("requestWillBeSent","responseReceived","loadingFinished")})
+    counts = {method:len(pages("timeline",url="/repeat/",config={"event":"Network."+method}))
+              for method in ("requestWillBeSent","responseReceived","loadingFinished")}
+    print("Rapid timeline counts", counts)
+    check("all rapid lifecycle events",all(n==10 for n in counts.values()))
     print("Rapid sequence",[(r["url"].split("/")[-1],r["bytes"],r["error"]) for r in repeated])
     verified = {r["url"] for r in repeated if matches(r,BINARY)}
     print("Rapid 8 MiB browser sizes",sizes,"captured", [r["bytes"] for r in repeated])

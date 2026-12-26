@@ -198,6 +198,7 @@ export component Monitor inherits Window {
     private property <length> caption-button: 46px;
     private property <length> mx;
     private property <length> my;
+    private property <bool> menu-running;
     in-out property <int> menu-index: -1;
     callback copy(string,string);
     callback choose(int);
@@ -307,7 +308,7 @@ export component Monitor inherits Window {
                         pointer-event(e) => { if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
                             root.mx = self.absolute-position.x + self.mouse-x;
                             root.my = self.absolute-position.y + self.mouse-y;
-                            root.menu-index = i; root.target = item.key; root.dialog = 4;
+                            root.menu-running = item.running; root.menu-index = i; root.target = item.key; root.dialog = 5;
                         } }
                     }
                 }
@@ -518,36 +519,36 @@ export component Monitor inherits Window {
         }
     }
     if root.dialog != 0: Rectangle {
-        border-radius: 13px; background: root.dialog == 4 ? transparent : #14213838;
+        border-radius: 13px; background: root.dialog == 5 ? transparent : #14213838;
         TouchArea { clicked => { root.dismiss(); } }
-        if root.dialog == 4: Rectangle {
+        if root.dialog == 5: Rectangle {
             x: clamp(root.mx,2px,root.width - self.width - 2px);
             y: clamp(root.my,2px,root.height - self.height - 2px);
-            width: 168px; height: 122px; background: #fafafa; border-width: 1px; border-color: #c7cad3; border-radius: 9px;
+            width: 168px; height: 160px; background: #fafafa; border-width: 1px; border-color: #c7cad3; border-radius: 9px;
             drop-shadow-blur: 16px; drop-shadow-color: #10234524;
             VerticalLayout {
                 padding: 5px;
-                for option[i] in ["编辑环境","配置代理","删除环境"]: Rectangle {
-                    background: menu.has-hover ? #1876dd : transparent; border-radius: 6px;
-                    Label { x: 12px; text: option; font-size: 14px; color: menu.has-hover ? white : i == 2 ? #bf403b : #212329; }
-                    menu := TouchArea { mouse-cursor: pointer; clicked => {root.open-editor(i + 1,root.menu-index);} }
+                for option[i] in ["编辑环境","配置代理","停止环境","删除环境"]: Rectangle {
+                    background: menu.enabled && menu.has-hover ? #1876dd : transparent; border-radius: 6px;
+                    Label { x: 12px; text: option; font-size: 14px; color: !menu.enabled ? #999ca3 : menu.has-hover ? white : i == 3 ? #bf403b : #212329; }
+                    menu := TouchArea { enabled: i != 2 || root.menu-running; mouse-cursor: self.enabled ? pointer : default; clicked => {root.open-editor(i + 1,root.menu-index);} }
                 }
             }
         }
-        if root.dialog >= 1 && root.dialog <= 3: Rectangle {
-            width: root.dialog == 3 ? 308px : 456px;
-            height: root.dialog == 3 ? 156px : root.dialog == 2 ? 462px : 312px;
+        if root.dialog >= 1 && root.dialog <= 4: Rectangle {
+            width: root.dialog >= 3 ? 308px : 456px;
+            height: root.dialog >= 3 ? 156px : root.dialog == 2 ? 462px : 312px;
             background: #f5f5f7; border-radius: 17px; border-width: 1px; border-color: #ffffff99;
             drop-shadow-blur: 38px; drop-shadow-color: #10234530; drop-shadow-offset-y: 10px;
             TouchArea {}
             VerticalLayout {
                 padding: 20px; spacing: 10px;
                 HorizontalLayout { height: 24px;
-                    Label { text: root.dialog == 3 ? "删除“" + root.name + "”？" : root.dialog == 2 ? "配置代理" : "编辑环境";
-                        font-size: 18px; font-weight: 600; horizontal-stretch: 1; horizontal-alignment: root.dialog == 3 ? center : left; }
+                    Label { text: root.dialog >= 3 ? (root.dialog == 3 ? "停止“" : "删除“") + root.name + "”？" : root.dialog == 2 ? "配置代理" : "编辑环境";
+                        font-size: 18px; font-weight: 600; horizontal-stretch: 1; horizontal-alignment: root.dialog >= 3 ? center : left; }
                     if root.dialog == 2: Label { text: root.name; color: #71757d; max-width: 190px; font-size: 13px; }
                 }
-                if root.dialog != 3: Rectangle {
+                if root.dialog < 3: Rectangle {
                     height: root.dialog == 1 ? 154px : 304px; background: white; border-radius: 12px; border-color: #dcdde2; border-width: 1px;
                     if root.dialog == 1: VerticalLayout {
                         padding-left: 13px; padding-right: 13px; alignment: center;
@@ -568,18 +569,18 @@ export component Monitor inherits Window {
                         Field { caption: "用户密码"; hint: "可选"; value <=> root.password; secret: true; typed(s) => {root.manual();} }
                     }
                 }
-                Label { text: root.notice != "" ? root.notice : root.dialog == 3 ? "删除后无法恢复。" : "";
-                    color: root.notice != "" ? #525865 : #656570; horizontal-alignment: root.dialog == 3 ? center : left; font-size: 13px; vertical-stretch: 1; }
+                Label { text: root.notice != "" ? root.notice : root.dialog == 3 ? "将关闭当前环境的所有标签页。" : root.dialog == 4 ? "删除后无法恢复。" : "";
+                    color: root.notice != "" ? #525865 : #656570; horizontal-alignment: root.dialog >= 3 ? center : left; font-size: 13px; vertical-stretch: 1; }
                 HorizontalLayout {
                     height: 33px; spacing: 8px;
                     if root.dialog == 2: Button { width: 76px; caption: root.testing ? "测试中…" : "测试连接"; plain: true; disabled: root.testing || root.saving; fire => {root.test-proxy();} }
                     if root.dialog == 2: Button { width: 76px; caption: "清除代理"; danger: true; plain: true; fire => {
                         root.host = ""; root.port = ""; root.user = ""; root.password = ""; root.raw = ""; root.protocol = 0; root.notice = "保存后将恢复直连。";
                     } }
-                    if root.dialog != 3: Rectangle { horizontal-stretch: 1; }
+                    if root.dialog < 3: Rectangle { horizontal-stretch: 1; }
                     Button { caption: "取消"; disabled: root.saving; fire => {root.dismiss();} }
-                    Button { caption: root.dialog == 3 ? "删除" : root.saving ? "保存中…" : "保存";
-                        primary: true; danger: root.dialog == 3; disabled: root.saving || root.testing;
+                    Button { caption: root.dialog == 3 ? (root.saving ? "停止中…" : "停止") : root.dialog == 4 ? "删除" : root.saving ? "保存中…" : "保存";
+                        primary: true; danger: root.dialog == 4; disabled: root.saving || root.testing;
                         fire => {root.save();} }
                 }
             }

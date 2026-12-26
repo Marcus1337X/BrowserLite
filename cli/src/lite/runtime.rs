@@ -22,13 +22,15 @@ fn release(c: &Connection, id: i64) -> Result<()> {
 pub(super) fn slot_busy(id: i64, owner: u32) -> bool {
     crate::connection::is_pid_alive(owner) || daemon_alive(id)
 }
-fn daemon_alive(id: i64) -> bool {
+pub(super) fn daemon_pid(id: i64) -> Option<u32> {
     let pid = crate::session_files::SessionFile::Pid
         .path_in(&root().join("sessions"), &id.to_string());
     fs::read_to_string(pid)
         .ok()
         .and_then(|s| s.trim().parse::<u32>().ok())
-        .is_some_and(crate::connection::is_pid_alive)
+}
+fn daemon_alive(id: i64) -> bool {
+    daemon_pid(id).is_some_and(crate::connection::is_pid_alive)
 }
 pub(super) fn launch_flags(v: &str, cfg: &Value) -> Result<Vec<String>> {
     let mut flags = vec!["--disable-extensions".to_string()];

@@ -2009,6 +2009,7 @@ fn main() {
                 windows_sys::Win32::System::Console::FreeConsole();
             }
         }
+        std::env::set_var("AGENT_BROWSER_SOCKET_DIR", lite::root().join("sessions"));
         if let Err(e) = lite::gui() {
             eprintln!("{e}");
         }

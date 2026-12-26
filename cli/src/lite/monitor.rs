@@ -206,6 +206,16 @@ fn revision(id: i64, cfg: &Value) -> [u8; 32] {
         .finalize()
         .into()
 }
+fn stop_revision(c: &Connection, id: i64, cfg: &Value) -> Result<[u8; 32]> {
+    let owner = c.query_row("SELECT owner FROM env WHERE id=?", [id], |r| {
+        r.get::<_, Option<u32>>(0)
+    })?.ok_or("环境未运行")?;
+    let pid = runtime::daemon_pid(id)
+        .filter(|pid| crate::connection::is_pid_alive(*pid))
+        .ok_or("环境未就绪，请稍后重试")?;
+    Ok(revision(id, &json!([cfg, owner, pid])))
+}
+
 fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<[u8; 32]> {
     ui.set_notice("".into());
     ui.set_raw("".into());
@@ -216,7 +226,7 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<[u8; 32]> {
         .row_data(index as usize)
         .filter(|p| p.key == ui.get_target())
         .ok_or("环境已变更")?;
-    if dialog == 3 && item.running {
+    if dialog == 4 && item.running {
         return Err("请先停止运行，再删除此环境".into());
     }
     let (id, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
@@ -233,8 +243,13 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<[u8; 32]> {
             }
         }
     }
+    let version = if dialog == 3 {
+        stop_revision(&c, id, &cfg)?
+    } else {
+        revision(id, &cfg)
+    };
     ui.set_dialog(dialog);
-    Ok(revision(id, &cfg))
+    Ok(version)
 }
 fn request(ui: &Monitor) -> Result<Value> {
     let id = ui.get_target().parse::<i64>()?;
@@ -275,7 +290,8 @@ fn request(ui: &Monitor) -> Result<Value> {
             }
             "edit"
         }
-        3 => "delete",
+        3 => "stop",
+        4 => "delete",
         _ => return Err("操作无效".into()),
     };
     Ok(json!({"id":id,"action":action,"config":cfg}))
@@ -283,6 +299,21 @@ fn request(ui: &Monitor) -> Result<Value> {
 fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
     let id = a["id"].as_i64().ok_or("编号无效")?;
     let mut c = db(&root())?;
+    if a["action"] == "stop" {
+        let (_, cfg) = select(&c, &a)?.ok_or("环境不存在")?;
+        if expected != stop_revision(&c, id, &cfg)? {
+            return Err("环境已变更，请重新确认".into());
+        }
+        // Send only to the existing session. The daemon releases its own slot
+        // on exit, so never hold a database write lock while waiting for it.
+        let cmd = json!({"id":uuid::Uuid::new_v4().to_string(),"action":"close"});
+        let response = crate::connection::send_command(cmd, &id.to_string())
+            .map_err(|_| "停止失败，请重试")?;
+        if !response.success || !response.data.is_some_and(|data| data["closed"] == true) {
+            return Err("停止失败，请重试".into());
+        }
+        return log_gui(&c, id, &a);
+    }
     let verified = provision::prepare_proxy(&mut c, &a)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     {
@@ -310,7 +341,13 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
         }
     }
     manage(&tx, &root(), &a, verified.as_ref())?;
-    tx.execute(
+    log_gui(&tx, id, &a)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn log_gui(c: &Connection, id: i64, a: &Value) -> Result<()> {
+    c.execute(
         "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
         params![
             id,
@@ -318,7 +355,6 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
             json!({"isError":false}).to_string()
         ],
     )?;
-    tx.commit()?;
     Ok(())
 }
 fn size(n: u64) -> String {
@@ -830,7 +866,8 @@ pub fn gui() -> Result<()> {
             w.set_disk(string(&s["disk"]).into());
             if saved {
                 let message = match w.get_dialog() {
-                    3 => Some("已删除环境"),
+                    3 => Some("已停止环境"),
+                    4 => Some("已删除环境"),
                     2 if index >= 0 && w.get_profiles().row_data(index as usize)
                         .is_some_and(|p| p.pending) => Some("已保存，重启环境生效"),
                     2 => Some("已保存代理"),

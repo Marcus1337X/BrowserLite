@@ -85,8 +85,12 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 def call(action, **args):
+    return tool("browserlite", action=action, **args)
+
+
+def tool(name, **args):
     msg = dict(jsonrpc="2.0", id=1, method="tools/call",
-               params=dict(name="browserlite", arguments=dict(action=action, **args)))
+               params=dict(name=name, arguments=args))
     mcp.stdin.write(json.dumps(msg) + "\n")
     mcp.stdin.flush()
     return json.loads(mcp.stdout.readline())["result"]
@@ -226,11 +230,34 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
                 if current != ident:
                     assert not call("delete", id=current).get("isError")
             print("Ten-environment limit passed")
+            opened = tool("agent_browser_open", session=str(ident), url="about:blank")
+            assert not opened.get("isError"), opened
+
+            def running():
+                with sqlite3.connect(db) as conn:
+                    return conn.execute(
+                        "SELECT owner IS NOT NULL FROM env WHERE id=?", (ident,)
+                    ).fetchone()[0]
+
+            time.sleep(4.5)  # Let the GUI see the MCP-owned environment.
+            before_stop = envs()
+            assert running()
+            click(80, row, True)
+            click(122, row + 96)
+            click(mid - 65, height/2 + 41)
+            assert running()
+            click(80, row, True)
+            click(122, row + 96)
+            click(mid + 65, height/2 + 41)
+            wait(lambda: not running(), 15)
+            assert envs() == before_stop
+            assert not call("list").get("isError")
+            print("Cancel and confirm stop preserve the environment and MCP connection")
             mcp.stdin.close()
             mcp.wait(timeout=12)
         time.sleep(4.5)  # Wait for the next background environment snapshot.
         click(80, row, True)
-        click(122, row + 96)
+        click(122, row + 134)
         click(mid + 65, height/2 + 41)
         wait(lambda: not envs())
         print("Confirm removal and empty list passed")

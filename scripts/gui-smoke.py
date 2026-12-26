@@ -118,7 +118,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         mid = width/2
         print("Ready", width, height, scale)
         gap = max(8, min(26, (width - 788) / 4))
-        click(mid + 1.5 * (90 + gap), 16)
+        first_tab = max(184, min(218, width * .2094)) + 45
+        click(first_tab + 3 * (90 + gap), 16)
         command_y = 32 + bar + (height - 32 - 2 * bar) / 6 + 21.5
         previous = user.GetClipboardSequenceNumber()
         click(80, command_y)
@@ -132,7 +133,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         assert servers["BrowserLite"] == {"command":str(exe),"args":["--mcp"]}
         assert user.GetClipboardSequenceNumber() == clipboard
         print("Copy and one-click setup use separate controls")
-        click(mid - 1.5 * (90 + gap), 16)
+        click(first_tab, 16)
         click(90, height - bar * 1.5)
         assert Fixture.collecting.wait(40), "Browser never reached exit detection"
         try:

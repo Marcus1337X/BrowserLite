@@ -240,12 +240,12 @@ export component Monitor inherits Window {
             }
             Rule { y: parent.height - 1px; }
             Label {
-                x: 16px; width: root.caption-button * 3 - self.x; height: parent.height;
+                x: 18px; width: root.side - self.x; height: parent.height;
                 text: "BrowserLite"; font-family: "Segoe UI"; font-weight: 600; font-size: 16px;
             }
             HorizontalLayout {
-                x: root.caption-button * 3; width: parent.width - 2 * self.x;
-                y: 0; height: parent.height; alignment: center;
+                x: root.side; width: parent.width - self.x - 3 * root.caption-button;
+                y: 0; height: parent.height; alignment: start;
                 spacing: clamp((root.width - 788px) / 4, 8px, 26px);
                 for tab[i] in ["环境","画面","日志","连接"]: Rectangle {
                     width: 90px;

@@ -127,6 +127,32 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
         return Err("语言和时区按出口 IP 自动确定".into());
     }
     let a = &params["arguments"];
+    if name == "browserlite" {
+        let data = match a["action"].as_str() {
+            Some("create") => {
+                let (id, report) = provision::create(c, &a["config"])?;
+                Some(json!({"id":id,"network":report,"state":list(c)?}))
+            }
+            Some("proxy_parse") => {
+                let raw = a["config"]["proxy"].as_str().ok_or("请提供代理地址")?;
+                let p = proxy::Address::parse(raw)?;
+                Some(json!({"protocol":p.protocol,"host":p.host,"port":p.port,
+                    "user":p.user,"password":p.password,"proxy":p.encoded()?}))
+            }
+            Some("proxy_test") => {
+                let proxy = a["config"].get("proxy").ok_or("请提供代理地址，直连请传 null")?;
+                Some(proxy::test_config(proxy)?)
+            }
+            Some("seed_generate") => Some(json!({"seed":fresh_seed(c)?})),
+            Some("network_refresh") => Some(provision::refresh(c, a, false)?),
+            Some("fingerprint_refresh") => Some(provision::refresh(c, a, true)?),
+            Some("status") => Some(monitor::resources()?),
+            _ => None,
+        };
+        if let Some(data) = data {
+            return Ok(response(data, false));
+        }
+    }
     // Network checks happen before the SQLite write transaction.
     let verified = if name == "browserlite" {
         proxy::preflight(a)?
@@ -150,10 +176,11 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
     }
     let id;
     let result = if name == "browserlite" {
-        let data = manage(&tx, &root(), a)?;
+        let mut data = manage(&tx, &root(), a)?;
         id = data["id"].as_i64();
         if let (Some(id), Some(report)) = (id, verified) {
             proxy::save_report(&tx, id, &report)?;
+            data["state"] = list(&tx)?;
         }
         tx.commit()?;
         response(data, false)

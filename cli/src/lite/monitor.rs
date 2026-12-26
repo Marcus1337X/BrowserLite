@@ -196,37 +196,6 @@ fn address(ui: &Monitor) -> Result<proxy::Address> {
     p.server()?;
     Ok(p)
 }
-fn random_seed() -> u32 {
-    100000000 + number() % 4194967296
-}
-fn seed() -> SharedString {
-    random_seed().to_string().into()
-}
-fn new_profile() -> Result<Value> {
-    let c = db(&root())?;
-    let id = loop {
-        let id = 100000 + number() % 900000;
-        if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=?)", [id], |r| {
-            r.get::<_, bool>(0)
-        })? {
-            break id;
-        }
-    };
-    let names = rows(
-        &c,
-        "SELECT json_quote(json_extract(cfg,'$.name')) FROM env WHERE cfg IS NOT NULL",
-    )?;
-    let mut n = 1;
-    let name = loop {
-        let candidate = format!("环境 {n:02}");
-        if !names.iter().any(|v| v.as_str() == Some(candidate.as_str())) {
-            break candidate;
-        }
-        n += 1;
-    };
-    Ok(json!({"action":"create","id":id,"config":{"name":name,"seed":random_seed()}}))
-}
-
 fn revision(id: i64, cfg: &Value) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     Sha256::new()
@@ -309,24 +278,14 @@ fn request(ui: &Monitor) -> Result<Value> {
     };
     Ok(json!({"id":id,"action":action,"config":cfg}))
 }
-fn store(mut a: Value, expected: Option<[u8; 32]>) -> Result<()> {
+fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
     let id = a["id"].as_i64().ok_or("编号无效")?;
-    let create = a["action"] == "create";
     let mut c = db(&root())?;
-    let mut slot = None;
-    let report = if create {
-        a["config"]["mode"] = json!("random");
-        slot = Some(provision::Slot::reserve(&mut c, id)?);
-        Some(provision::collect(&c, &a["config"])?)
-    } else {
-        proxy::preflight(&a)?
-    };
+    let report = proxy::preflight(&a)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if let Some(slot) = &slot {
-        slot.release(&tx)?;
-    } else {
+    {
         let (_, cfg) = select(&tx, &a)?.ok_or("所选环境已不存在")?;
-        if expected != Some(revision(id, &cfg)) {
+        if expected != revision(id, &cfg) {
             return Err("配置已变更，请重新打开".into());
         }
         if let Some(patch) = a["config"].as_object_mut() {
@@ -335,9 +294,6 @@ fn store(mut a: Value, expected: Option<[u8; 32]>) -> Result<()> {
                 return Err("请填写指纹种子".into());
             }
             patch.retain(|k, v| cfg[k] != *v);
-            if patch.contains_key("seed") && cfg["mode"] == "default" {
-                patch.insert("mode".into(), json!("random"));
-            }
         }
         if a["action"] == "delete" {
             let owner = tx.query_row("SELECT owner FROM env WHERE id=?", [id], |r| {
@@ -351,21 +307,18 @@ fn store(mut a: Value, expected: Option<[u8; 32]>) -> Result<()> {
             }
         }
     }
-    manage_with_id(&tx, &root(), &a, create.then_some(id))?;
+    manage(&tx, &root(), &a)?;
     if let Some(report) = report {
         proxy::save_report(&tx, id, &report)?;
     }
-    // A desktop profile starts with an empty log after its initial probe.
-    if !create {
-        tx.execute(
-            "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
-            params![
-                id,
-                json!({"action":a["action"],"source":"GUI"}).to_string(),
-                json!({"isError":false}).to_string()
-            ],
-        )?;
-    }
+    tx.execute(
+        "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
+        params![
+            id,
+            json!({"action":a["action"],"source":"GUI"}).to_string(),
+            json!({"isError":false}).to_string()
+        ],
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -389,8 +342,7 @@ fn disk_usage(path: &Path) -> u64 {
         })
         .sum()
 }
-fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
-    let mut s = monitor_status(Some(selected))?;
+fn sample_processes(sys: &mut System) {
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
@@ -399,6 +351,44 @@ fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
             .with_cpu()
             .with_exe(UpdateKind::OnlyIfNotSet),
     );
+}
+
+fn cached_disk() -> String {
+    thread_local! {
+        static DISK: RefCell<Option<(std::time::Instant, String)>> = const { RefCell::new(None) };
+    }
+    DISK.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((at, value)) = cache.as_ref() {
+            if at.elapsed().as_secs() < 60 {
+                return value.clone();
+            }
+        }
+        let value = size(disk_usage(&root()));
+        *cache = Some((std::time::Instant::now(), value.clone()));
+        value
+    })
+}
+
+pub(super) fn resources() -> Result<Value> {
+    let mut sys = System::new();
+    sample_processes(&mut sys);
+    std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    let s = snapshot(&mut sys, &env::current_exe()?, 0)?;
+    let envs = s["environments"].as_array().ok_or("环境列表不可用")?;
+    let running = envs.iter().find(|e| !e["owner"].is_null());
+    Ok(json!({
+        "cpu":s["cpu"],"memory":s["memory"],"disk":s["disk"],
+        "clients":s["clients"],"environmentCount":envs.len(),
+        "running":running.map(|e| json!({"id":e["id"],"name":e["config"]["name"],
+            "pendingRestart":e["pendingRestart"]==1})),
+        "maxSessions":1
+    }))
+}
+
+fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
+    let mut s = monitor_status(Some(selected))?;
+    sample_processes(sys);
     // Older MCP processes may have connected before handshake names were stored.
     for client in s["clients"].as_array_mut().into_iter().flatten() {
         if !string(&client["name"]).is_empty() {
@@ -438,6 +428,7 @@ fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
         cpu += load;
         bytes += p.memory();
     }
+    s["disk"] = json!(cached_disk());
     s["memory"] = json!(size(bytes));
     s["cpu"] = json!(format!("{cpu:.1}%"));
     Ok(s)
@@ -496,14 +487,13 @@ pub fn gui() -> Result<()> {
     let weak = ui.as_weak();
     ui.on_new_seed(move || {
         let ui = weak.unwrap();
-        loop {
-            let v = seed();
-            if v != ui.get_seed() {
-                ui.set_seed(v);
-                break;
+        match db(&root()).and_then(|c| fresh_seed(&c)) {
+            Ok(value) => {
+                ui.set_seed(value.to_string().into());
+                ui.set_notice("".into());
             }
+            Err(e) => ui.set_notice(e.to_string().into()),
         }
-        ui.set_notice("".into());
     });
     let baseline = Rc::new(std::cell::Cell::new(None));
     let opened = baseline.clone();
@@ -616,8 +606,6 @@ pub fn gui() -> Result<()> {
     let (out, updates) = mpsc::channel();
     std::thread::spawn(move || {
         let mut sys = System::new();
-        let mut disk = String::new();
-        let mut at = std::time::Instant::now();
         let mut selected = 0;
         let mut prepared = false;
         let mut task = None;
@@ -632,9 +620,8 @@ pub fn gui() -> Result<()> {
                 match task.take() {
                     Some(Task::Select(id)) => selected = id,
                     Some(Task::Create) => {
-                        let a = new_profile()?;
-                        let id = a["id"].as_i64().ok_or("编号无效")?;
-                        store(a, None)?;
+                        let mut c = db(&root())?;
+                        let (id, _) = provision::create(&mut c, &Value::Null)?;
                         selected = id;
                         saved = true;
                     }
@@ -642,7 +629,7 @@ pub fn gui() -> Result<()> {
                         let id = a["id"].as_i64().unwrap_or_default();
                         let delete = a["action"] == "delete";
                         let edit = a["config"]["name"].is_string();
-                        store(a, Some(version))?;
+                        store(a, version)?;
                         if delete && selected == id {
                             selected = 0
                         } else if edit {
@@ -652,13 +639,7 @@ pub fn gui() -> Result<()> {
                     }
                     None => {}
                 }
-                let mut s = snapshot(&mut sys, &exe, selected)?;
-                if disk.is_empty() || at.elapsed().as_secs() >= 60 {
-                    disk = size(disk_usage(&root()));
-                    at = std::time::Instant::now();
-                }
-                s["disk"] = json!(disk);
-                Ok(s)
+                snapshot(&mut sys, &exe, selected)
             })()
             .map_err(|e| e.to_string());
             if out.send((result, selected, saved, writing)).is_err() {

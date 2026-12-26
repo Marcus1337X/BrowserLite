@@ -17,6 +17,11 @@ version = "159.0.8154.58"
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
+        if self.path.endswith("/exit-test"):
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ip":"203.0.113.42","country_code":"JP","timezone":"Asia/Tokyo"}')
+            return
         self.send_header("Content-Type", "text/html")
         self.end_headers()
         self.wfile.write(b"<title>BrowserLiteFixture</title><button>Ready</button>")
@@ -41,12 +46,21 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
         ("agent_browser_network_har_stop", dict(path=str(har))),
         ("browserlite_debug", dict(method="Runtime.evaluate",
                                    params=dict(expression=PIXEL_TEST, returnByValue=True))),
+        ("browserlite", dict(action="status")),
+        ("browserlite", dict(action="network_refresh")),
+        ("browserlite", dict(action="fingerprint_refresh")),
         ("agent_browser_close", {}),
+        ("browserlite", dict(action="proxy_parse", config={"proxy":"localhost:3128"})),
+        ("browserlite", dict(action="proxy_test", config={"proxy":url})),
+        ("browserlite", dict(action="network_refresh")),
+        ("browserlite", dict(action="seed_generate")),
+        ("browserlite", dict(action="export")),
     ]
     lines = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
                              params=dict(name=name, arguments=args)))
              for i, (name, args) in enumerate(commands, 1)]
     result = subprocess.run([exe, "--mcp"], input="\n".join(lines)+"\n",
+                            env=dict(os.environ, BROWSERLITE_TEST_PORT=str(server.server_port)),
                             capture_output=True, encoding="utf-8", timeout=180, check=True)
     replies = [json.loads(line) for line in result.stdout.splitlines()]
     assert len(replies) == len(commands), result.stderr
@@ -55,7 +69,18 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     initial = json.loads(replies[1]["result"]["content"][0]["text"])
     assert initial["kernel"] == version and initial["seed"] > 0
     assert "Ready" in str(replies[5])
-    pixel = json.loads(replies[-2]["result"]["content"][0]["text"])["result"]["value"]
+    def payload(index):
+        return json.loads(replies[index]["result"]["content"][0]["text"])
+    assert payload(8)["running"]["id"] and payload(8)["maxSessions"] == 1
+    assert all(payload(8)[k] for k in ("cpu", "memory", "disk"))
+    assert payload(9)["network"]["ip"] == "203.0.113.42"
+    assert payload(10)["network"]["observed"]["cores"] > 0
+    assert payload(12)["protocol"] == "socks5"
+    assert payload(13)["ip"] == "203.0.113.42"
+    assert payload(14)["network"]["observed"]["cores"] > 0
+    assert payload(15)["seed"] != initial["seed"] and payload(16) == initial
+    print("MCP status, network, fingerprint, proxy and seed operations passed")
+    pixel = payload(7)["result"]["value"]
     verify_pixel(pixel)
     print("MCP WebGL pixel readback passed", pixel)
     check_har(har)

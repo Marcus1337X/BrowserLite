@@ -45,8 +45,8 @@ fn db(dir: &Path) -> Result<Connection> {
 }
 
 pub fn schema() -> Value {
-    json!({"name":"browserlite","description":"Manage persistent environments. Create an environment before first use. Up to 10 environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; restart for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) adds an environment. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log and replay are scoped to the selected environment. Only one environment may run at once. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
- "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","network_test","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
+    json!({"name":"browserlite","description":"Manage persistent environments. Create an environment before first use. Up to 10 environments. Each launch detects exit IP using the browser network and sets language and time zone automatically. network_test returns the latest report and current page observations; use network_refresh for a fresh lookup. Pass a six-digit id as session to browser tools. Bundled Chromium is ready. create(config) collects before publishing, defaults to a numbered name and random seed, requires the browser slot. proxy_parse returns parsed config.proxy including credentials. proxy_test checks config.proxy without saving (null for direct). seed_generate returns a new seed without saving. network_refresh rechecks the exit. fingerprint_refresh collects and saves observations. status returns resources, clients and running environment without GUI control. restart reopens the selected environment at url or about:blank. copy/edit merge config. export returns config for import. log and replay are scoped to the selected environment. Only one environment may run at once. settings accepts positive integers. Enable config.capture before launching. bodies lists captured requests and responses by url and after cursor. body reads base64 by seq, offset and limit. timeline and events_export filter config.task/session/tab/event/request/method/status/resource/regex/from/to. task_start, flow_save and replay accept name.","inputSchema":{"type":"object","required":["action"],"properties":{
+ "action":{"enum":["list","restart","create","copy","edit","delete","default","regenerate","import","export","kernel_import","kernel_remove","network_test","proxy_parse","proxy_test","seed_generate","network_refresh","fingerprint_refresh","status","log","settings","replay","bodies","body","timeline","events_export","flow_save","flows","task_start","task_stop","record_start","record_stop","clear_records","body_export"]},
  "id":{"type":"integer","minimum":100000,"maximum":999999},"config":{"type":"object","description":"name,group,tags,notes,kernel,mode(default/random/custom),seed,platform,platformVersion,brand,brandVersion,cores,width,height,scale,proxy"},
  "name":{"type":"string"},"seq":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},"url":{"type":"string"},"path":{"type":"string"},"version":{"type":"string"},"after":{"type":"integer"},"steps":{"type":"array","items":{"type":"integer"}}}}})
 }
@@ -181,10 +181,41 @@ fn clear_observations(c: &Connection, id: i64) -> Result<()> {
     )?;
     Ok(())
 }
-fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
-    manage_with_id(c, dir, a, None)
+fn check_region(patch: &serde_json::Map<String, Value>) -> Result<()> {
+    if ["language", "timezone", "locale", "region"]
+        .iter()
+        .any(|k| patch.contains_key(*k))
+    {
+        return Err("地区、语言和时区由出口 IP 自动确定，不支持手动指定".into());
+    }
+    Ok(())
 }
-fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>) -> Result<Value> {
+fn fresh_seed(c: &Connection) -> Result<u32> {
+    loop {
+        let seed = number().max(1);
+        if !c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM env WHERE json_extract(cfg,'$.seed')=?1 OR json_extract(active,'$.seed')=?1)",
+            [seed],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Ok(seed);
+        }
+    }
+}
+fn validate_config(c: &Connection, cfg: &mut Value) -> Result<()> {
+    match cfg["mode"].as_str() {
+        Some("random") if cfg["seed"].is_null() => cfg["seed"] = json!(fresh_seed(c)?),
+        Some("default") => cfg["seed"] = Value::Null,
+        Some("custom" | "random")
+            if cfg["seed"]
+                .as_u64()
+                .is_some_and(|n| n > 0 && n <= u32::MAX.into()) => {}
+        _ => return Err("invalid mode or seed".into()),
+    }
+    kernel_path(c, cfg["kernel"].as_str().ok_or("内核版本无效")?)?;
+    Ok(())
+}
+fn manage(c: &Connection, dir: &Path, a: &Value) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
     match op {
         "list" => return list(c),
@@ -210,7 +241,7 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
         }
         _ => {}
     }
-    let (mut id, mut cfg) = if matches!(op, "create" | "import") {
+    let (mut id, mut cfg) = if op == "import" {
         (
             0,
             json!({"mode":"default","name":"BrowserLite","kernel":bundle::VERSION}),
@@ -246,48 +277,38 @@ fn manage_with_id(c: &Connection, dir: &Path, a: &Value, requested: Option<i64>)
                 fs::remove_dir_all(path)?
             }
         }
-        "create" | "import" | "copy" | "edit" | "regenerate" => {
-            let previous_proxy = cfg["proxy"].clone();
-            if let Some(patch) = a["config"].as_object() {
-                if ["language", "timezone", "locale", "region"]
-                    .iter()
-                    .any(|k| patch.contains_key(*k))
+        "import" | "copy" | "edit" | "regenerate" => {
+            let previous = cfg.clone();
+            if let Some(config) = a.get("config") {
+                let mut patch = config.as_object().ok_or("配置格式无效")?.clone();
+                check_region(&patch)?;
+                if let Some(value) = patch.get_mut("name") {
+                    let name = value.as_str().map(str::trim).filter(|s| !s.is_empty())
+                        .ok_or("请填写环境名称")?;
+                    *value = json!(name);
+                }
+                if op == "edit" && cfg["mode"] == "default" && !patch.contains_key("mode")
+                    && patch.get("seed").is_some_and(|v| !v.is_null())
                 {
-                    return Err("地区、语言和时区由出口 IP 自动确定，不支持手动指定".into());
+                    patch.insert("mode".into(), json!("random"));
                 }
                 if op == "edit" && patch.get("proxy").is_some_and(|p| p != &cfg["proxy"]) {
                     c.execute("DELETE FROM exit_info WHERE env=?", [id])?;
                 }
-                cfg.as_object_mut().unwrap().extend(patch.clone())
+                cfg.as_object_mut().unwrap().extend(patch)
             }
             if op == "regenerate" || (op == "copy" && cfg["mode"] == "random") {
                 cfg["mode"] = json!("random");
-                loop {
-                    let seed = number().max(1);
-                    if !c.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE json_extract(cfg,'$.seed')=?1 OR json_extract(active,'$.seed')=?1)",[seed],|r|r.get::<_,bool>(0))? {
-                        cfg["seed"]=json!(seed);break;
-                    }
-                }
+                cfg["seed"] = json!(fresh_seed(c)?);
             }
-            match cfg["mode"].as_str() {
-                Some("random") if cfg["seed"].is_null() => cfg["seed"] = json!(number().max(1)),
-                Some("default") => cfg["seed"] = Value::Null,
-                Some("custom" | "random")
-                    if cfg["seed"]
-                        .as_u64()
-                        .is_some_and(|n| n > 0 && n <= u32::MAX.into()) => {}
-                _ => return Err("invalid mode or seed".into()),
-            }
-            if let Some(v) = cfg["kernel"].as_str() {
-                kernel_path(c, v)?;
-            }
+            validate_config(c, &mut cfg)?;
             if id == 0 || op == "copy" {
-                id = register(c, &cfg, requested)?
+                id = register(c, &cfg, None)?
             } else {
                 if op == "regenerate"
                     || a["config"].as_object().is_some_and(|patch| {
                         patch.keys().any(|key| {
-                            if key == "proxy" && cfg["proxy"] == previous_proxy {
+                            if cfg[key] == previous[key] {
                                 return false;
                             }
                             !matches!(

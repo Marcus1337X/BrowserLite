@@ -104,21 +104,27 @@ impl Address {
     }
 }
 
+pub(super) fn test_config(proxy: &Value) -> Result<Value> {
+    match proxy {
+        Value::Null => detect(""),
+        Value::String(s) => Address::parse(s)?.test(),
+        _ => Err("请检查代理格式".into()),
+    }
+}
+
 pub fn preflight(a: &Value) -> Result<Option<Value>> {
     if !matches!(
         a["action"].as_str(),
-        Some("create" | "edit" | "copy" | "import" | "regenerate")
+        Some("edit" | "copy" | "import" | "regenerate")
     ) {
         return Ok(None);
     }
     match a["config"].get("proxy") {
         // A new unproxied profile can still be created offline. The browser
         // obtains fresh data through its actual network on the next launch.
-        None if matches!(a["action"].as_str(), Some("create" | "import")) => Ok(detect("").ok()),
+        None if a["action"] == "import" => Ok(detect("").ok()),
         None => Ok(None),
-        Some(Value::Null) => detect("").map(Some),
-        Some(Value::String(s)) => Address::parse(s)?.test().map(Some),
-        _ => Err("请检查代理格式".into()),
+        Some(value) => test_config(value).map(Some),
     }
 }
 

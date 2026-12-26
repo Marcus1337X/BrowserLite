@@ -133,7 +133,25 @@ pub(super) async fn apply(client: &CdpClient, sid: &str, net: &Value) -> Outcome
         .await?;
     Ok(())
 }
-static EXIT: tokio::sync::OnceCell<Value> = tokio::sync::OnceCell::const_new();
+static EXIT: tokio::sync::Mutex<Option<Value>> = tokio::sync::Mutex::const_new(None);
+
+pub(crate) async fn refresh(client: &CdpClient, sid: &str) -> Outcome<Value> {
+    let mut cache = EXIT.lock().await;
+    let mut report = timeout(Duration::from_secs(8), detect(client, sid))
+        .await
+        .map_err(|_| "出口检测超时")??;
+    apply(client, sid, &report).await?;
+    if let Some(previous) = cache.as_ref() {
+        report["startedAt"] = previous["startedAt"].clone();
+        report["headless"] = previous["headless"].clone();
+    }
+    report["checked"] = json!(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+    report["provider"] = json!(endpoint());
+    report["status"] = json!("语言和时区已自动匹配");
+    *cache = Some(report.clone());
+    Ok(report)
+}
+
 pub async fn configure(client: &CdpClient, sid: &str, headless: bool) {
     let Some(id) = env::var("BROWSERLITE_ENV")
         .ok()
@@ -141,8 +159,10 @@ pub async fn configure(client: &CdpClient, sid: &str, headless: bool) {
     else {
         return;
     };
-    let mut report = EXIT
-        .get_or_init(|| async {
+    let mut cache = EXIT.lock().await;
+    let mut report = match cache.as_ref() {
+        Some(v) => v.clone(),
+        None => {
             let started = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
             let mut report = match timeout(Duration::from_secs(5), detect(client, sid)).await {
                 Ok(Ok(v)) => v,
@@ -153,10 +173,10 @@ pub async fn configure(client: &CdpClient, sid: &str, headless: bool) {
             report["headless"] = json!(headless);
             report["checked"] = json!(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
             report["provider"] = json!(endpoint());
+            *cache = Some(report.clone());
             report
-        })
-        .await
-        .clone();
+        }
+    };
     if report["ip"].is_string() {
         report["status"] = match apply(client, sid, &report).await {
             Ok(()) => json!("语言和时区已自动匹配"),

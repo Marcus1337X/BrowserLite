@@ -1,4 +1,4 @@
-//! Collect a newly created desktop environment before it is visible to clients.
+//! Collect a newly created environment before it is visible to clients.
 use super::*;
 use crate::native::{
     browser::{BrowserManager, WaitUntil},
@@ -13,9 +13,9 @@ use tokio::{
 
 // A NULL configuration is invisible to list/select, but its owner reserves the
 // same single browser slot checked by MCP. No write lock spans browser startup.
-pub(super) struct Slot(i64);
+struct Slot(i64);
 impl Slot {
-    pub(super) fn reserve(c: &mut Connection, id: i64) -> Result<Self> {
+    fn reserve(c: &mut Connection, creating: bool) -> Result<Self> {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for entry in rows(
             &tx,
@@ -32,12 +32,21 @@ impl Slot {
                 [entry["id"].as_i64()],
             )?;
         }
-        if tx.query_row("SELECT count(*) FROM env WHERE cfg IS NOT NULL", [], |r| {
+        if creating && tx.query_row("SELECT count(*) FROM env WHERE cfg IS NOT NULL", [], |r| {
             r.get::<_, usize>(0)
         })? >= 10
         {
             return Err("最多 10 个环境".into());
         }
+        if tx.query_row("SELECT count(*) FROM env", [], |r| r.get::<_, usize>(0))? >= 900000 {
+            return Err("ID space exhausted".into());
+        }
+        let id = loop {
+            let candidate = i64::from(100000 + number() % 900000);
+            if !tx.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=?)", [candidate], |r| r.get::<_, bool>(0))? {
+                break candidate;
+            }
+        };
         if tx.execute(
             "INSERT OR IGNORE INTO env(id,owner) VALUES(?,?)",
             params![id, std::process::id()],
@@ -68,11 +77,134 @@ impl Drop for Slot {
     }
 }
 
-pub(super) fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
-    let exe = root().join(kernel_path(c, bundle::VERSION)?);
+fn next_name(c: &Connection) -> Result<String> {
+    let names = rows(
+        c,
+        "SELECT json_quote(json_extract(cfg,'$.name')) FROM env WHERE cfg IS NOT NULL",
+    )?;
+    let mut n = 1;
+    let name = loop {
+        let candidate = format!("环境 {n:02}");
+        if !names.iter().any(|v| v.as_str() == Some(candidate.as_str())) {
+            break candidate;
+        }
+        n += 1;
+    };
+    Ok(name)
+}
+
+pub(super) fn create(c: &mut Connection, config: &Value) -> Result<(i64, Value)> {
+    let mut cfg = json!({"kernel":bundle::VERSION,"mode":"random"});
+    if !config.is_null() {
+        let patch = config.as_object().ok_or("配置格式无效")?;
+        check_region(patch)?;
+        cfg.as_object_mut().unwrap().extend(patch.clone());
+    }
+    validate_config(c, &mut cfg)?;
+    let slot = Slot::reserve(c, true)?;
+    let name = match &cfg["name"] {
+        Value::Null => next_name(c)?,
+        Value::String(s) if !s.trim().is_empty() => s.trim().to_owned(),
+        _ => return Err("请填写环境名称".into()),
+    };
+    cfg["name"] = json!(name);
+    if let Some(raw) = cfg["proxy"].as_str() {
+        let p = proxy::Address::parse(raw)?;
+        cfg["proxy"] = json!(p.encoded()?);
+    }
+    let report = collect(c, &cfg)?;
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    slot.release(&tx)?;
+    kernel_path(&tx, cfg["kernel"].as_str().ok_or("内核版本无效")?)?;
+    let id = register(&tx, &cfg, Some(slot.0))?;
+    proxy::save_report(&tx, id, &report)?;
+    tx.commit()?;
+    Ok((id, report))
+}
+
+fn owner(c: &Connection, id: i64) -> Result<Option<u32>> {
+    let (pid, pending): (Option<u32>, bool) = c.query_row(
+        "SELECT owner,active IS NOT NULL AND active<>cfg FROM env WHERE id=? AND cfg IS NOT NULL",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let live = pid.filter(|p| runtime::slot_busy(id, *p));
+    if let Some(p) = live {
+        if p != std::process::id() {
+            return Err("环境正在由其他客户端使用".into());
+        }
+        if pending {
+            return Err("配置已变更，请重启环境后刷新".into());
+        }
+        if !crate::connection::daemon_ready(&id.to_string()) {
+            return Err("环境尚未就绪".into());
+        }
+    }
+    Ok(live)
+}
+
+pub(super) fn refresh(c: &mut Connection, args: &Value, fingerprint: bool) -> Result<Value> {
+    let (id, cfg) = select(c, args)?.ok_or("环境不存在")?;
+    let running = owner(c, id)?;
+    let mut slot = None;
+    let report = match (fingerprint, running.is_some()) {
+        (false, true) => debug::refresh_exit(id)?,
+        (false, false) => proxy::test_config(&cfg["proxy"])?,
+        (true, true) => {
+            let result = debug::invoke(id, &json!({"method":"BrowserLite.summary"}))?;
+            let fields = &result["result"]["value"];
+            validate_fields(fields)?;
+            let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+            json!({"observed":fields,"observedAt":now})
+        }
+        (true, false) => {
+            // A temporary probe also needs exclusive access, even at ten profiles.
+            slot = Some(Slot::reserve(c, false)?);
+            collect(c, &cfg)?
+        }
+    };
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if let Some(slot) = &slot {
+        slot.release(&tx)?;
+    }
+    let (_, current) = select(&tx, &json!({"id":id}))?.ok_or("环境已删除")?;
+    if current != cfg || owner(&tx, id)? != running {
+        return Err("环境已变更，请重试".into());
+    }
+    if fingerprint && report["ip"].is_null() {
+        tx.execute(
+            "INSERT INTO exit_info(env,report) VALUES(?1,?2)
+             ON CONFLICT(env) DO UPDATE SET report=json_set(exit_info.report,
+               '$.observed',json_extract(excluded.report,'$.observed'),
+               '$.observedAt',json_extract(excluded.report,'$.observedAt'))",
+            params![id, report.to_string()],
+        )?;
+    } else {
+        proxy::save_report(&tx, id, &report)?;
+    }
+    let saved: String = tx.query_row("SELECT report FROM exit_info WHERE env=?", [id], |r| {
+        r.get(0)
+    })?;
+    let network: Value = serde_json::from_str(&saved)?;
+    tx.commit()?;
+    Ok(json!({"id":id,"network":network}))
+}
+
+fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
+    let version = cfg["kernel"].as_str().ok_or("内核版本无效")?;
+    let exe = root().join(kernel_path(c, version)?);
+    let proxy = match cfg.get("proxy") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) => Some(proxy::Address::parse(raw)?),
+        _ => return Err("请检查代理格式".into()),
+    };
+    // Temporary browsers do not have the daemon's proxy auth handler. Use the
+    // GUI's authenticated check once, then probe only the loopback document.
+    let verified = proxy.as_ref().map(proxy::Address::test).transpose()?;
     let options = LaunchOptions {
         executable_path: Some(exe.to_string_lossy().into_owned()),
-        args: runtime::launch_flags(bundle::VERSION, cfg)?,
+        args: runtime::launch_flags(version, cfg)?,
+        proxy: proxy.as_ref().map(proxy::Address::server).transpose()?,
         ..Default::default()
     };
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -82,7 +214,7 @@ pub(super) fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
         let mut browser = BrowserManager::launch(options, None)
             .await
             .map_err(|_| "内核启动失败，请重试")?;
-        let result = timeout(Duration::from_secs(18), observe(&mut browser)).await;
+        let result = timeout(Duration::from_secs(18), observe(&mut browser, verified)).await;
         if !matches!(
             timeout(Duration::from_secs(8), browser.close()).await,
             Ok(Ok(()))
@@ -96,18 +228,21 @@ pub(super) fn collect(c: &Connection, cfg: &Value) -> Result<Value> {
     })
 }
 
-async fn observe(browser: &mut BrowserManager) -> Result<Value> {
+async fn observe(browser: &mut BrowserManager, verified: Option<Value>) -> Result<Value> {
     let sid = browser.active_session_id()?;
-    let mut report =
-        match timeout(Duration::from_secs(5), locale::detect(&browser.client, sid)).await {
-            Ok(Ok(data)) => {
-                locale::apply(&browser.client, sid, &data)
-                    .await
-                    .map_err(|_| "地区应用失败，请重试")?;
-                data
-            }
-            _ => json!({"status":"出口检测失败，启动时重试"}),
-        };
+    let mut report = match verified {
+        Some(data) => data,
+        None => timeout(Duration::from_secs(5), locale::detect(&browser.client, sid))
+            .await
+            .ok()
+            .and_then(|v| v.ok())
+            .unwrap_or_else(|| json!({"status":"出口检测失败，启动时重试"})),
+    };
+    if report["ip"].is_string() {
+        locale::apply(&browser.client, sid, &report)
+            .await
+            .map_err(|_| "地区应用失败，请重试")?;
+    }
     // about:blank does not expose secure-context APIs such as deviceMemory.
     // Serve only a fixed, empty document on an ephemeral loopback port.
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
@@ -133,6 +268,16 @@ async fn observe(browser: &mut BrowserManager) -> Result<Value> {
     .await
     .map_err(|_| "指纹采集失败，请重试")?;
     let fields = &result["result"]["value"];
+    validate_fields(fields)?;
+    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    report["provider"] = json!(locale::endpoint());
+    report["checked"] = json!(now);
+    report["observedAt"] = json!(now);
+    report["observed"] = fields.clone();
+    Ok(report)
+}
+
+fn validate_fields(fields: &Value) -> Result<()> {
     if !fields["cores"].is_number()
         || !fields["memory"].is_number()
         || !fields["userAgent"].is_string()
@@ -140,10 +285,5 @@ async fn observe(browser: &mut BrowserManager) -> Result<Value> {
     {
         return Err("未取得完整系统和硬件信息，请重试".into());
     }
-    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    report["provider"] = json!(locale::endpoint());
-    report["checked"] = json!(now);
-    report["observedAt"] = json!(now);
-    report["observed"] = fields.clone();
-    Ok(report)
+    Ok(())
 }

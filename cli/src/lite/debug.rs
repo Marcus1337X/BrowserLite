@@ -101,6 +101,13 @@ pub fn schema() -> Value {
 }
 pub fn invoke(id: i64, a: &Value) -> Result<Value> {
     let msg = json!({"action":"evaluate","id":uuid::Uuid::new_v4().to_string(),"script":"void 0","liteDebug":a,"timeout":120000});
+    send(id, msg)
+}
+pub(super) fn refresh_exit(id: i64) -> Result<Value> {
+    send(id, json!({"action":"evaluate","id":uuid::Uuid::new_v4().to_string(),
+        "script":"void 0","liteRefreshExit":true,"timeout":15000}))
+}
+fn send(id: i64, msg: Value) -> Result<Value> {
     let result = crate::connection::send_command(msg, &id.to_string())?;
     if !result.success {
         return Err(result

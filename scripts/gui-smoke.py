@@ -178,7 +178,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             assert restored["region"] == "DE" and restored["ip"] == direct["ip"]
             print("Direct exit on creation and after clearing proxy passed")
             for i in range(9):
-                assert not call("create", config={"mode":"random","name":str(i)}).get("isError")
+                assert not call("copy", id=ident, config={"name":str(i)}).get("isError")
             assert call("copy", id=ident).get("isError") and len(envs()) == 10
             for current, _ in envs():
                 if current != ident:

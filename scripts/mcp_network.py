@@ -225,8 +225,19 @@ def run(web, js, call, check, ident, base, root):
         }
         return sizes;
     })()""")
-    time.sleep(2)
-    repeated = pages("bodies",url="/repeat/")
+    # Browser completion precedes durable capture. Check the actual final
+    # state and measure backlog separately, without retrying any request.
+    ended = time.monotonic()
+    while True:
+        repeated = pages("bodies",url="/repeat/")
+        settled = len(repeated)>=10 and all(r["error"]!="capture pending or interrupted" for r in repeated)
+        if settled or time.monotonic()-ended>20:
+            break
+        time.sleep(.25)
+    print("Rapid capture drain seconds",round(time.monotonic()-ended,2))
+    print("Rapid timeline counts", {method:len(pages("timeline",url="/repeat/",config={"event":"Network."+method}))
+          for method in ("requestWillBeSent","responseReceived","loadingFinished")})
+    print("Rapid sequence",[(r["url"].split("/")[-1],r["bytes"],r["error"]) for r in repeated])
     verified = {r["url"] for r in repeated if matches(r,BINARY)}
     print("Rapid 8 MiB browser sizes",sizes,"captured", [r["bytes"] for r in repeated])
     print("Rapid capture errors",Counter(r["error"] for r in repeated))

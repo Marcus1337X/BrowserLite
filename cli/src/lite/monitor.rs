@@ -377,11 +377,18 @@ fn snapshot(sys: &mut System, exe: &Path, selected: i64) -> Result<Value> {
         if !string(&client["name"]).is_empty() {
             continue;
         }
-        let mut pid = client["pid"].as_u64().map(|n| sysinfo::Pid::from_u32(n as u32));
+        let mut pid = client["pid"]
+            .as_u64()
+            .map(|n| sysinfo::Pid::from_u32(n as u32));
         for _ in 0..4 {
-            let Some(proc) = pid.and_then(|p| sys.process(p)) else { break };
+            let Some(proc) = pid.and_then(|p| sys.process(p)) else {
+                break;
+            };
             let name = proc.name().to_string_lossy().to_lowercase();
-            if ["codex", "claude", "antigravity", "agy"].iter().any(|key| name.starts_with(*key)) {
+            if ["codex", "claude", "antigravity", "agy"]
+                .iter()
+                .any(|key| name.starts_with(*key))
+            {
                 client["name"] = json!(name);
                 break;
             }

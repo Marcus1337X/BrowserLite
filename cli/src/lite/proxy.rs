@@ -114,9 +114,7 @@ pub fn preflight(a: &Value) -> Result<Option<Value>> {
     match a["config"].get("proxy") {
         // A new unproxied profile can still be created offline. The browser
         // obtains fresh data through its actual network on the next launch.
-        None if matches!(a["action"].as_str(), Some("create" | "import")) => {
-            Ok(detect("").ok())
-        }
+        None if matches!(a["action"].as_str(), Some("create" | "import")) => Ok(detect("").ok()),
         None => Ok(None),
         Some(Value::Null) => detect("").map(Some),
         Some(Value::String(s)) => Address::parse(s)?.test().map(Some),

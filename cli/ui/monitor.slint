@@ -254,8 +254,13 @@ export component Monitor inherits Window {
                     width: 90px;
                     HorizontalLayout {
                         spacing: 8px; alignment: center;
-                        Icon { width: 16px; source: i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/screen.svg") : i == 2 ? @image-url("art/history.svg") : @image-url("art/plug.svg"); }
-                        Label { text: tab; font-size: 14px; font-weight: i == root.page ? 700 : 400; color: nav.has-hover ? #20232a : #676c75; }
+                        Icon {
+                            width: 16px;
+                            source: i == root.page
+                                ? (i == 0 ? @image-url("art/grid-active.svg") : i == 1 ? @image-url("art/screen-active.svg") : i == 2 ? @image-url("art/history-active.svg") : @image-url("art/plug-active.svg"))
+                                : (i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/screen.svg") : i == 2 ? @image-url("art/history.svg") : @image-url("art/plug.svg"));
+                        }
+                        Label { text: tab; font-size: 14px; font-weight: i == root.page ? 700 : 400; color: i == root.page ? #000000 : nav.has-hover ? #20232a : #676c75; }
                     }
                     nav := TouchArea { mouse-cursor: pointer; clicked => {
                         if i == 3 || (i == 0 && root.page == 0) {root.choose(-1);}

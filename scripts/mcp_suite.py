@@ -102,7 +102,19 @@ def exercise(web, js, call, check, ident, other, base, root, server):
 
     def forms():
         web("fill", selector="#name", text="hello")
-        seq = max(x["seq"] for x in app("log") if x["tool"] == "agent_browser_fill")
+        after = 0
+        seq = None
+        while page := app("log", after=after):
+            for row in page:
+                if row["tool"] == "agent_browser_set_credentials":
+                    check("credential log redaction", "fixture-pass-794" not in str(row))
+                if row["tool"] == "agent_browser_fill" and row["args"].get("text") == "hello":
+                    seq = row["seq"]
+            assert page[-1]["seq"] > after
+            after = page[-1]["seq"]
+            if seq is not None:
+                break
+        assert seq is not None
         app("flow_save", steps=[seq], name="form")
         assert "form" in str(app("flows"))
         js("document.querySelector('#name').value=''")
@@ -219,7 +231,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
         ("batch", dict(commands=[["get","title"],["get","url"]])),
         ("session_info", {}), ("page_logs", dict(action="console")), ("vitals", {}),
         ("read", {}), ("a11y", {}), ("highlight", dict(selector="#go")),
-        ("set_credentials", dict(username="fixture", password="example")),
+        ("set_credentials", dict(username="fixture", password="fixture-pass-794")),
     ]:
         run(name, lambda: web(name, **args))
     for fn in [details, routing, forms, pointer, dialogs, storage, webmcp, frames, files, media]:
